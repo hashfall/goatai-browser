@@ -129,6 +129,10 @@ git -C src apply --reverse --check ../branding/patches/goatai-branding.patch
 - O folder bar acompanha o **hover**: `UpdateFolderBarCollapseState()` usa
   `controller_collapsed && !is_expanded_on_hover_`; no hover mostra
   folders+pins+"+", e volta ao collapsed ao sair (sem sumir).
+- Durante a animação de largura (`BeginWidthAnimation`/`EndWidthAnimation`),
+  o folder bar congela a altura de partida e comprime as linhas
+  (`row_step`) para os ícones se sobreporem sem empurrar as abas; ao terminar,
+  a altura final é aplicada.
 - O auto-hide é congelado enquanto o botão esquerdo está pressionado/drag:
   `mouse_button_down_` no `ToolbarAutoHideController` (press/release/move com
   `EF_LEFT_MOUSE_BUTTON`); evita esconder a barra no meio do DnD.

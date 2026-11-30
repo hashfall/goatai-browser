@@ -17954,10 +17954,10 @@ index 0000000000..c2bd8d6b5f
 +#endif  // CHROME_BROWSER_UI_VIEWS_FRAME_TOOLBAR_AUTO_HIDE_H_
 diff --git a/chrome/browser/ui/views/frame/vertical_tab_strip_folder_bar.cc b/chrome/browser/ui/views/frame/vertical_tab_strip_folder_bar.cc
 new file mode 100644
-index 0000000000..e784c82f05
+index 0000000000..316daf9d32
 --- /dev/null
 +++ b/chrome/browser/ui/views/frame/vertical_tab_strip_folder_bar.cc
-@@ -0,0 +1,1447 @@
+@@ -0,0 +1,1483 @@
 +// Copyright 2026 Goatai. All rights reserved.
 +// Use of this source code is governed by a BSD-style license.
 +
@@ -18992,6 +18992,28 @@ index 0000000000..e784c82f05
 +  SchedulePaint();
 +}
 +
++void VerticalTabStripFolderBar::BeginWidthAnimation() {
++  if (animating_width_) {
++    return;
++  }
++  const int bar_width = width() > 0 ? width() : kTileSize + 2 * kBarVPadding;
++  frozen_height_ = ComputeHeightForWidth(bar_width);
++  if (frozen_height_ <= 0) {
++    return;
++  }
++  animating_width_ = true;
++  InvalidateLayout();
++}
++
++void VerticalTabStripFolderBar::EndWidthAnimation() {
++  if (!animating_width_) {
++    return;
++  }
++  animating_width_ = false;
++  frozen_height_ = 0;
++  InvalidateLayout();
++}
++
 +void VerticalTabStripFolderBar::SetCollapsed(bool collapsed,
 +                                             int uncollapsed_width) {
 +  const bool width_changed = uncollapsed_width_ != uncollapsed_width;
@@ -19017,6 +19039,9 @@ index 0000000000..e784c82f05
 +    const views::SizeBounds& available_size) const {
 +  const int width = available_size.width().value_or(
 +      kTileSize + 2 * kBarVPadding);
++  if (animating_width_ && frozen_height_ > 0) {
++    return gfx::Size(width, frozen_height_);
++  }
 +  return gfx::Size(width, ComputeHeightForWidth(width));
 +}
 +
@@ -19038,6 +19063,17 @@ index 0000000000..e784c82f05
 +  }
 +  const int per_row = std::max(1, (bar_width + kGap) / (kTileSize + kGap));
 +  int y = kBarVPadding;
++  int row_step = kTileSize + kGap;
++  if (animating_width_ && frozen_height_ > 0) {
++    const int rows = (count + per_row - 1) / per_row;
++    const int available = frozen_height_ - 2 * kBarVPadding;
++    if (rows > 1) {
++      row_step = std::max(0, (available - kTileSize) / (rows - 1));
++      row_step = std::min(row_step, kTileSize + kGap);
++    } else {
++      row_step = kTileSize + kGap;
++    }
++  }
 +  int index = 0;
 +  for (views::View* child : children()) {
 +    const int col = index % per_row;
@@ -19050,7 +19086,7 @@ index 0000000000..e784c82f05
 +        tile->SetBounds(x, y, kTileSize, kTileSize);
 +        x += kTileSize + kGap;
 +      }
-+      y += kTileSize + kGap;
++      y += row_step;
 +    }
 +    ++index;
 +  }
@@ -19407,10 +19443,10 @@ index 0000000000..e784c82f05
 +}
 diff --git a/chrome/browser/ui/views/frame/vertical_tab_strip_folder_bar.h b/chrome/browser/ui/views/frame/vertical_tab_strip_folder_bar.h
 new file mode 100644
-index 0000000000..8505b54c38
+index 0000000000..eabe49767f
 --- /dev/null
 +++ b/chrome/browser/ui/views/frame/vertical_tab_strip_folder_bar.h
-@@ -0,0 +1,171 @@
+@@ -0,0 +1,178 @@
 +// Copyright 2026 Goatai. All rights reserved.
 +// Use of this source code is governed by a BSD-style license.
 +
@@ -19529,6 +19565,11 @@ index 0000000000..8505b54c38
 +  // espaço no topo). Sem folders, a barra fica oculta.
 +  void SetCollapsed(bool collapsed, int uncollapsed_width);
 +
++  // Durante a animação de largura da sidebar, congela a altura atual e
++  // comprime as linhas (ícones se sobrepõem) para não empurrar as abas.
++  void BeginWidthAnimation();
++  void EndWidthAnimation();
++
 +  // TabDragTarget: permite arrastar abas para dentro de um folder.
 +  void OnTabDragEntered() override;
 +  TabDragContext* OnTabDragUpdated(TabDragTarget::DragController& controller,
@@ -19572,6 +19613,8 @@ index 0000000000..8505b54c38
 +  bool rebuilding_ = false;
 +  bool collapsed_ = false;
 +  int uncollapsed_width_ = 240;
++  bool animating_width_ = false;
++  int frozen_height_ = 0;
 +  base::OneShotTimer rebuild_timer_;
 +  // Segura a expansão por hover durante um DnD de folder/pin.
 +  std::unique_ptr<ExpandOnHoverLock> drag_lock_;
@@ -19583,7 +19626,7 @@ index 0000000000..8505b54c38
 +
 +#endif  // CHROME_BROWSER_UI_VIEWS_FRAME_VERTICAL_TAB_STRIP_FOLDER_BAR_H_
 diff --git a/chrome/browser/ui/views/frame/vertical_tab_strip_region_view.cc b/chrome/browser/ui/views/frame/vertical_tab_strip_region_view.cc
-index 26693c7a06..9897f9903e 100644
+index 26693c7a06..b88e5aed85 100644
 --- a/chrome/browser/ui/views/frame/vertical_tab_strip_region_view.cc
 +++ b/chrome/browser/ui/views/frame/vertical_tab_strip_region_view.cc
 @@ -4,6 +4,10 @@
@@ -19616,7 +19659,39 @@ index 26693c7a06..9897f9903e 100644
    auto* const top_button_separator =
        content_area_view_->AddChildView(std::make_unique<FrameSeparator>());
    // The TopContainer handles the padding distance to the separator so that we
-@@ -581,9 +597,27 @@ views::ProposedLayout VerticalTabStripRegionView::CalculateProposedLayout(
+@@ -330,6 +346,11 @@ void VerticalTabStripRegionView::OnAnimationProgressed(
+     case BrowserAnimationUpdate::kStarted: {
+       const auto motion =
+           controller->GetCurrentMotion(TabStripAnimations::kVerticalTabStrip);
++      // Goatai: congela a altura dos folders antes de mudar o modo/estado,
++      // para os ícones se sobreporem em vez de empurrar as abas.
++      if (folder_bar_) {
++        folder_bar_->BeginWidthAnimation();
++      }
+       if (motion == TabStripAnimations::kExpand) {
+         update_state_controller_collapsed_callback_.Run(false);
+       }
+@@ -350,6 +371,9 @@ void VerticalTabStripRegionView::OnAnimationProgressed(
+       }
+       const auto motion =
+           controller->GetCurrentMotion(TabStripAnimations::kVerticalTabStrip);
++      if (folder_bar_) {
++        folder_bar_->EndWidthAnimation();
++      }
+       if (motion == TabStripAnimations::kCollapse ||
+           motion == TabStripAnimations::kExpand) {
+         views::ElementTrackerViews::GetInstance()->NotifyCustomEvent(
+@@ -363,6 +387,9 @@ void VerticalTabStripRegionView::OnAnimationProgressed(
+     }
+     case BrowserAnimationUpdate::kCanceled:
+       hover_card_animation_lock_.reset();
++      if (folder_bar_) {
++        folder_bar_->EndWidthAnimation();
++      }
+       if (tab_strip_view()) {
+         tab_strip_view()->SetIsAnimatingSize(false);
+       }
+@@ -581,9 +608,27 @@ views::ProposedLayout VerticalTabStripRegionView::CalculateProposedLayout(
    return layout;
  }
  
@@ -19644,7 +19719,7 @@ index 26693c7a06..9897f9903e 100644
    // Manually position the resize area as it overlaps views handled by the flex
    // layout.
    resize_area_->SetBoundsRect(gfx::Rect(bounds().right() - resize_area_width_,
-@@ -1033,6 +1067,11 @@ void VerticalTabStripRegionView::OnCollapseStateChanged(
+@@ -1033,6 +1078,11 @@ void VerticalTabStripRegionView::OnCollapseStateChanged(
    // the collapsing state.
    bool collapsed = state != tabs::VerticalTabStripCollapseState::kExpanded;
  
@@ -19656,7 +19731,7 @@ index 26693c7a06..9897f9903e 100644
    resize_area_->SetVisible(ShouldShowResizeArea());
  
    resize_area_width_ = collapsed ? kCollapsedResizeAreaWidth : kResizeAreaWidth;
-@@ -1272,10 +1311,28 @@ void VerticalTabStripRegionView::ResetExpandOnHoverTimers() {
+@@ -1272,10 +1322,32 @@ void VerticalTabStripRegionView::ResetExpandOnHoverTimers() {
    expand_on_hover_heuristic_samples_ = 0;
  }
  
@@ -19676,6 +19751,10 @@ index 26693c7a06..9897f9903e 100644
 +}
 +
  void VerticalTabStripRegionView::AnimateExpandOnHover(bool expand) {
++  if (folder_bar_) {
++    // Congela a altura antes de trocar o modo do folder bar.
++    folder_bar_->BeginWidthAnimation();
++  }
    is_expanded_on_hover_ = expand;
    ResetExpandOnHoverTimers();
  
