@@ -219,6 +219,26 @@ git -C src apply --reverse --check ../branding/patches/goatai-branding.patch
   chrome_elf/instalador).
 - Instalador (`mini_installer`) e assinatura ficam para depois.
 
+## Vídeo / VA-API (performance)
+
+- O build é **component** e o `va_stubs.cc` é compilado em três DSOs
+  (`libcontent.so`, `libmedia_gpu.so`, `libcomponents_viz_service.so`). Os
+  ponteiros dos stubs eram `static` (internos), então só a cópia inicializada
+  pelo `gpu_main` (libcontent) funcionava; a cópia do `libmedia_gpu.so` ficava
+  zerada.
+- Nos codecs **VP9/AV1** o destrutor de `ScopedVABuffer` roda dentro do
+  `libmedia_gpu.so` e chamava `vaDestroyBuffer` pelo stub local (NULL) →
+  SIGSEGV no processo GPU → fallback para software (dav1d/libvpx) → YouTube
+  travado. H.264 escapava porque usa outro caminho de destruição de buffers.
+- Correção: `tools/generate_stubs/generate_stubs.py` emite os ponteiros como
+  globais com `visibility("default")`, compartilhando uma única tabela entre os
+  DSOs. Verificação: `chrome://gpu` deve mostrar
+  **Video Decode: Hardware accelerated**; nos media-internals o decoder deve
+  ser `VaapiVideoDecoder`, sem "fallback after initial decode error".
+- Se um dia o build virar **não-component**, o problema deixa de existir por
+  construção (uma única cópia dos stubs); além disso o build non-component
+  tende a ser mais rápido (sem indireções de PLT/componentes).
+
 ## Privacidade / telemetria
 
 - Build não-branded, sem `use_official_google_api_keys`: UMA, upload de

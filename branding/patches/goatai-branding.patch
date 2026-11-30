@@ -21644,6 +21644,26 @@ index 694581fc82..d85d25968f 100644
  
  # Brief package description.
  SHORTDESC="The web browser from the Chromium projects"
+diff --git a/tools/generate_stubs/generate_stubs.py b/tools/generate_stubs/generate_stubs.py
+index b9103a1727..1e80bf4028 100755
+--- a/tools/generate_stubs/generate_stubs.py
++++ b/tools/generate_stubs/generate_stubs.py
+@@ -647,7 +647,14 @@ class PosixStubWriter(object):
+     Returns:
+       A string with the declaration of the function pointer for the signature.
+     """
+-    return 'static %s (*%s_ptr)(%s) = nullptr;' % (
++    # Goatai: keep the function pointers global and interposable. In a
++    # component build the generated stubs are compiled into several DSOs;
++    # internal-linkage pointers make each DSO keep its own (possibly
++    # uninitialized) table, so calls from a DSO whose copy never ran
++    # Initialize*() crash. Sharing one table fixes that.
++    return (
++      '%s (*%s_ptr)(%s) __attribute__((visibility("default"))) = nullptr;'
++    ) % (
+       signature['return_type'],
+       signature['name'],
+       ', '.join(signature['params']),
 diff --git a/ui/views/layout/layout_provider.cc b/ui/views/layout/layout_provider.cc
 index d7de554905..e7d090c413 100644
 --- a/ui/views/layout/layout_provider.cc

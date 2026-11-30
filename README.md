@@ -1,6 +1,6 @@
 # GoatAI Browser
 
-**Versão atual: v0.6.3** — Chromium 160.0.8187.0
+**Versão atual: v0.6.4** — Chromium 160.0.8187.0
 
 Navegador baseado no Chromium (upstream, sem histórico), com branding Goatai,
 tema retrô vaporwave (cantos retos, bordas neon), abas verticais e
@@ -8,8 +8,19 @@ folders de pins com perfis de cor.
 
 ## Versão
 
-- `VERSION` / tag git `v0.6.3`
+- `VERSION` / tag git `v0.6.4`
 - Commit de referência: o commit imediatamente anterior à tag
+
+### v0.6.4
+
+- **Vídeo com aceleração de hardware (VA-API) consertado no Linux/AMD**: no
+  build component, os ponteiros dos stubs da libva eram internos e só a cópia
+  de um dos DSOs era inicializada; ao destruir buffers de VP9/AV1 dentro do
+  `libmedia_gpu.so`, o stub `vaDestroyBuffer` era NULL e **o processo GPU
+  morria (SIGSEGV)**, caindo para decodificação por software (dav1d/libvpx) e
+  travando o YouTube. Agora os ponteiros são globais e compartilhados; VP9 e
+  AV1 fazem decode por hardware, sem crash e com muito menos CPU
+  (`chrome://gpu` mostra "Video Decode: Hardware accelerated")
 
 ### v0.6.3
 
