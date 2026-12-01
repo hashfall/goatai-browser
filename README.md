@@ -1,6 +1,6 @@
 # GoatAI Browser
 
-**Versão atual: v0.7.2** — Chromium 160.0.8187.0
+**Versão atual: v0.7.3** — Chromium 160.0.8187.0
 
 Navegador baseado no Chromium (upstream, sem histórico), com branding Goatai,
 tema retrô vaporwave (cantos retos, bordas neon), abas verticais e
@@ -8,8 +8,14 @@ folders de pins com perfis de cor.
 
 ## Versão
 
-- `VERSION` / tag git `v0.7.2`
+- `VERSION` / tag git `v0.7.3`
 - Commit de referência: o commit imediatamente anterior à tag
+
+### v0.7.3
+
+- **Goatai Android: arrastar e soltar** arquivos do PC na tela do Android.
+  Fotos, vídeos e outros arquivos vão para `Download` e aparecem na galeria;
+  APKs são instalados. Progresso e resultado aparecem no painel.
 
 ### v0.7.2
 
