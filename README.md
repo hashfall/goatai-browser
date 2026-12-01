@@ -1,6 +1,6 @@
 # GoatAI Browser
 
-**Versão atual: v0.7.1** — Chromium 160.0.8187.0
+**Versão atual: v0.7.2** — Chromium 160.0.8187.0
 
 Navegador baseado no Chromium (upstream, sem histórico), com branding Goatai,
 tema retrô vaporwave (cantos retos, bordas neon), abas verticais e
@@ -8,8 +8,14 @@ folders de pins com perfis de cor.
 
 ## Versão
 
-- `VERSION` / tag git `v0.7.1`
+- `VERSION` / tag git `v0.7.2`
 - Commit de referência: o commit imediatamente anterior à tag
+
+### v0.7.2
+
+- **NTP sem Doodles do Google**: o Doodle do dia (ex.: o de Natal) substituía
+  o logo Goatai na nova guia quando o buscador padrão é o Google. A NTP não
+  busca mais o Doodle; o logo Goatai aparece sempre.
 
 ### v0.7.1
 

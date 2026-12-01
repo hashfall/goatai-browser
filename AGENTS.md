@@ -9,7 +9,7 @@ redescobrir o contexto.
   com identidade própria, tema retrô vaporwave, abas verticais, folders de
   pins, painel de IA e auto-hide da toolbar.
 - Repositório: `https://github.com/hashfall/goatai-browser` (privado).
-- Versão atual: **0.7.1** (`VERSION`), tag `v0.7.1`.
+- Versão atual: **0.7.2** (`VERSION`), tag `v0.7.2`.
 - Revisão do Chromium: `53b8c80407` (`windows/CHROMIUM_REVISION`).
 - Commits do projeto: identidade `Goatai <dev@goatai.local>` via
   `git -c user.name=Goatai -c user.email=dev@goatai.local commit`.
@@ -94,7 +94,7 @@ git -C src apply --reverse --check ../branding/patches/goatai-branding.patch
   esquecemos isso uma vez; o patch ficou sem o drag chip).
 - Versão: `VERSION` + tag anotada + release (`gh release create`), com
   changelog no README. Tags existentes: v0.1.0, v0.1.1, v0.2.0, v0.2.1,
-  v0.3.0, v0.4.0, v0.5.0–v0.5.4, v0.6.x, v0.7.0, v0.7.1.
+  v0.3.0, v0.4.0, v0.5.0–v0.5.4, v0.6.x, v0.7.0, v0.7.1, v0.7.2.
 - Commits no repo raiz; `src/` nunca é commitado.
 
 ## Funcionalidades implementadas
