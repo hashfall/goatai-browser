@@ -1,6 +1,6 @@
 # GoatAI Browser
 
-**Versão atual: v0.7.0** — Chromium 160.0.8187.0
+**Versão atual: v0.7.1** — Chromium 160.0.8187.0
 
 Navegador baseado no Chromium (upstream, sem histórico), com branding Goatai,
 tema retrô vaporwave (cantos retos, bordas neon), abas verticais e
@@ -8,8 +8,15 @@ folders de pins com perfis de cor.
 
 ## Versão
 
-- `VERSION` / tag git `v0.7.0`
+- `VERSION` / tag git `v0.7.1`
 - Commit de referência: o commit imediatamente anterior à tag
+
+### v0.7.1
+
+- **Performance do Goatai Android**: o emulador iniciado pela ponte usa a GPU
+  do computador (`-gpu host`) mesmo sem janela, com fallback para software.
+  Antes o modo automático renderizava pela CPU (qemu a ~400%) e descartava o
+  snapshot a cada boot; agora fica em ~50–70% de um núcleo e inicia em ~10 s.
 
 ### v0.7.0
 
