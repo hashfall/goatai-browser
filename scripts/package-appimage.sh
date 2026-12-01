@@ -91,6 +91,7 @@ exec "$APP/goatai" \
   --load-extension="$EXT_DST" \
   --no-first-run --no-default-browser-check \
   --disable-setuid-sandbox \
+  --silent-debugger-extension-api \
   "$@"
 EOF
 chmod +x "$APPDIR/AppRun"

@@ -9,7 +9,10 @@
 <body>
   <header>
     <div class="brand">GOATAI<span>IA</span></div>
-    <button id="settingsToggle" class="icon" title="Configurar" aria-label="Configurar">⚙</button>
+    <div class="actions">
+      <button id="newChat" class="icon" title="Nova conversa" aria-label="Nova conversa">＋</button>
+      <button id="settingsToggle" class="icon" title="Configurar" aria-label="Configurar">⚙</button>
+    </div>
   </header>
 
   <section id="settings">
@@ -44,6 +47,31 @@
       <input type="checkbox" id="control">
       <span>Permitir que a IA controle o navegador</span>
     </label>
+
+    <label class="check">
+      <input type="checkbox" id="cdp">
+      <span>Cliques e teclado reais (DevTools). Mais compatível com redes sociais.</span>
+    </label>
+
+    <label class="field">
+      <span>Limite de etapas por pedido (0 = sem limite)</span>
+      <input id="maxSteps" type="number" min="0" step="1" inputmode="numeric">
+    </label>
+
+    <div class="field">
+      <span>Instruções extras (AGENTS.md)</span>
+      <div class="row">
+        <button id="agentsLoad">Carregar arquivo…</button>
+        <button id="agentsClear">Remover</button>
+      </div>
+      <input id="agentsFile" type="file" accept=".md,.markdown,.txt,text/markdown,text/plain" hidden>
+      <textarea id="agentsText" rows="6" spellcheck="false"
+                placeholder="Carregue ou cole um AGENTS.md com navegações e comportamentos específicos. Ele complementa as regras fixas do agente."></textarea>
+      <div class="row">
+        <button id="agentsSave" class="primary">Salvar instruções</button>
+      </div>
+      <p id="agentsState" class="hint"></p>
+    </div>
     <p class="hint warn">
       A chave fica salva no perfil (chrome.storage.local) e permanece entre
       reinícios. Ela não é enviada para as páginas visitadas nem para logs; as
@@ -61,6 +89,7 @@
     <button id="send" class="primary" title="Enviar" aria-label="Enviar">➤</button>
   </footer>
 
+  <script src="tools.js"></script>
   <script src="panel.js"></script>
 </body>
 </html>

@@ -192,9 +192,22 @@ git -C src apply --reverse --check ../branding/patches/goatai-branding.patch
 - Chave: `chrome.storage.local` (disco, persiste). Não vai para páginas nem
   logs; requisições partem da extensão. (Existe um backend nativo com OSCrypt
   em `chrome/browser/ui/webui/goatai_chat/`, mas o painel usa a extensão.)
-- Controle do navegador (toggle no painel): abrir/alternar/fechar abas,
-  navegar/voltar/avançar/recarregar, ler página, clicar (seletor/texto),
-  digitar, rolar. Loop de ações JSON com máx. 8 passos.
+- Agente de navegação (extensão 0.3.0), **sem limite de etapas** (limite
+  opcional nas configurações; botão ■ para parar):
+  - `agent/base.md`: regras fixas (ciclo observar→agir→verificar, segurança,
+    `ask_user` para senha/2FA/CAPTCHA/pagamento). `skills/*.md`: SIGA
+    (GeneXus), Instagram, X, TikTok — ativadas pelo domínio da aba ou por
+    palavras do pedido.
+  - AGENTS.md do usuário: carregado/editado nas configurações
+    (`goatai.agents` no storage), complementa as regras fixas.
+  - `tools.js`: `snapshot` com refs (`e12`, `f<frameId>e7` em iframes),
+    `read_page` paginado, `screenshot` (visão), `click`/`hover`/`type`/`press`
+    via **chrome.debugger (CDP, eventos isTrusted)** com fallback JS,
+    `select`, `scroll` (detecta contêiner rolável), `wait_for`, `run_js`,
+    abas. Espera de carregamento + DOM quieto após ações; detecta novas abas,
+    modais e obstrução de clique. `type` recusa `input[type=password]`.
+  - Histórico compactado (resultados antigos resumidos, só a última captura).
+  - Launchers passam `--silent-debugger-extension-api` (sem infobar do CDP).
 - A extensão é copiada pelo AppRun para um caminho fixo
   (`~/.config/goatai/extensions/goatai_ai`) porque o ID de extensão unpacked
   depende do caminho; sem isso a chave salva se perderia.

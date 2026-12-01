@@ -12,4 +12,4 @@ PROFILE="${GOATAI_USER_DATA_DIR:-$ROOT/.run/profile}"
 mkdir -p "$PROFILE"
 exec "$BIN" --load-extension="$ROOT/extensions/goatai_ai" \
   --user-data-dir="$PROFILE" --no-first-run --no-default-browser-check \
-  --disable-field-trial-config "$@"
+  --disable-field-trial-config --silent-debugger-extension-api "$@"
