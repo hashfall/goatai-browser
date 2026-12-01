@@ -16261,6 +16261,25 @@ index 08742d57aa..6cc90c00fd 100644
  }
  
  :host(:not([single-colored])) #logo {
+diff --git a/chrome/browser/resources/new_tab_page/logo.ts b/chrome/browser/resources/new_tab_page/logo.ts
+index 9e3afeccff..9d071d2a55 100644
+--- a/chrome/browser/resources/new_tab_page/logo.ts
++++ b/chrome/browser/resources/new_tab_page/logo.ts
+@@ -110,10 +110,10 @@ export class LogoElement extends LogoElementBase {
+     super();
+ 
+     this.pageHandler_ = browserProxyFactory.getInstance().handler;
+-    this.pageHandler_.getDoodle().then(({doodle}) => {
+-      this.doodle_ = doodle;
+-      this.loaded_ = true;
+-    });
++    // Goatai: sem Doodles do Google; o logo Goatai aparece sempre (e a NTP
++    // não busca o Doodle do dia).
++    this.doodle_ = null;
++    this.loaded_ = true;
+   }
+ 
+   override willUpdate(changedProperties: PropertyValues<this>) {
 diff --git a/chrome/browser/resources/new_tab_page/new_tab_page.html b/chrome/browser/resources/new_tab_page/new_tab_page.html
 index fdc88660c2..fcc13b4a6d 100644
 --- a/chrome/browser/resources/new_tab_page/new_tab_page.html

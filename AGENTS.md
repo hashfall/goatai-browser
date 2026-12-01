@@ -116,6 +116,9 @@ git -C src apply --reverse --check ../branding/patches/goatai-branding.patch
 - NTP com grade ciano, gradiente magenta, searchbox escura e sem o botão
   "Customize Goatai" (`ntp-customize-buttons { display: none !important; }`
   no bloco Goatai de `new_tab_page/app.css`).
+- NTP **sem Doodles do Google**: `new_tab_page/logo.ts` não chama
+  `getDoodle()` (o Doodle do dia substituía o logo Goatai quando o buscador
+  é o Google; de quebra, a NTP não faz essa requisição).
 
 ### Abas verticais e folders
 - Abas verticais e auto-expansão (`vertical_tab_strip_*`).
