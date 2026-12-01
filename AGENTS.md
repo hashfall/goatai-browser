@@ -9,7 +9,7 @@ redescobrir o contexto.
   com identidade própria, tema retrô vaporwave, abas verticais, folders de
   pins, painel de IA e auto-hide da toolbar.
 - Repositório: `https://github.com/hashfall/goatai-browser` (privado).
-- Versão atual: **0.7.0** (`VERSION`), tag `v0.7.1`.
+- Versão atual: **0.7.1** (`VERSION`), tag `v0.7.1`.
 - Revisão do Chromium: `53b8c80407` (`windows/CHROMIUM_REVISION`).
 - Commits do projeto: identidade `Goatai <dev@goatai.local>` via
   `git -c user.name=Goatai -c user.email=dev@goatai.local commit`.
