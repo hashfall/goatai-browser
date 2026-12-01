@@ -243,6 +243,11 @@ git -C src apply --reverse --check ../branding/patches/goatai-branding.patch
   ("could not get idle state") em telas com animação contínua.
 - Goatai IA → Android: `chrome.runtime.sendMessage(<id android>)`; o service
   worker da Goatai Android só atende a extensão chamada "Goatai IA".
+- Emulador iniciado pela ponte usa `-gpu host` (Radeon 680M via RADV/
+  radeonsi mesmo com `-no-window`), com fallback `swiftshader_indirect`
+  (`GOATAI_ANDROID_GPU` muda o modo). O `auto` sem janela caía em software
+  (llvmpipe): qemu a ~400% de CPU e snapshot invalidado a cada boot (boot do
+  zero). Com host: ~50–70% e boot por snapshot em ~10 s.
 - Teste: `--goatai-open-android` (e `--goatai-open-chat`) abrem o dock no
   startup.
 - Extensões não podem ter arquivos começando com `_` (ex.: `__pycache__`):

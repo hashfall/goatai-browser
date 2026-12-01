@@ -523,14 +523,34 @@ class Bridge:
         if self.emulator_proc and self.emulator_proc.returncode is None:
             return {'already': True}
         os.makedirs(DATA_DIR, exist_ok=True)
-        logf = open(os.path.join(DATA_DIR, 'emulator.log'), 'ab')
-        cmd = [EMULATOR, '-avd', avd, '-no-audio', '-no-boot-anim']
-        if headless:
-            cmd.append('-no-window')
-        self.emulator_proc = await asyncio.create_subprocess_exec(
-            *cmd, stdin=asyncio.subprocess.DEVNULL, stdout=logf, stderr=logf,
-            start_new_session=True)
-        logf.close()
+        # Sem janela, o modo "auto" do emulador cai em renderização por
+        # software (SwiftShader/lavapipe): a UI inteira do Android é desenhada
+        # pela CPU (~4 núcleos ocupados) e o snapshot é invalidado a cada
+        # boot. "host" usa a GPU do computador mesmo sem janela; se falhar,
+        # volta para software.
+        gpu_modes = [os.environ.get('GOATAI_ANDROID_GPU', 'host')]
+        if gpu_modes[0] != 'swiftshader_indirect':
+            gpu_modes.append('swiftshader_indirect')
+        for gpu in gpu_modes:
+            logf = open(os.path.join(DATA_DIR, 'emulator.log'), 'ab')
+            logf.write(f'\n=== {time.strftime("%F %T")} AVD {avd}, -gpu {gpu}\n'.encode())
+            logf.flush()
+            cmd = [EMULATOR, '-avd', avd, '-no-audio', '-no-boot-anim', '-gpu', gpu]
+            if headless:
+                cmd.append('-no-window')
+            self.emulator_proc = await asyncio.create_subprocess_exec(
+                *cmd, stdin=asyncio.subprocess.DEVNULL, stdout=logf, stderr=logf,
+                start_new_session=True)
+            logf.close()
+            try:
+                # Falha de GPU derruba o emulador logo no início.
+                await asyncio.wait_for(self.emulator_proc.wait(), 8)
+                log(f'emulador saiu com -gpu {gpu} (rc={self.emulator_proc.returncode})')
+            except asyncio.TimeoutError:
+                log(f'emulador {avd} iniciado com -gpu {gpu}')
+                break
+        if self.emulator_proc.returncode is not None:
+            raise RuntimeError('o emulador não iniciou; veja ~/.local/share/goatai/android/emulator.log')
         self.emulator_avd = avd
         self.booting = True
         asyncio.create_task(self._wait_boot())
