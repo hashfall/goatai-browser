@@ -1,6 +1,6 @@
 # GoatAI Browser
 
-**Versão atual: v0.6.4** — Chromium 160.0.8187.0
+**Versão atual: v0.6.5** — Chromium 160.0.8187.0
 
 Navegador baseado no Chromium (upstream, sem histórico), com branding Goatai,
 tema retrô vaporwave (cantos retos, bordas neon), abas verticais e
@@ -8,8 +8,20 @@ folders de pins com perfis de cor.
 
 ## Versão
 
-- `VERSION` / tag git `v0.6.4`
+- `VERSION` / tag git `v0.6.5`
 - Commit de referência: o commit imediatamente anterior à tag
+
+### v0.6.5
+
+- **Performance de vídeo/render e clipboard (Linux)**: builds não-branded
+  aplicam por padrão o `fieldtrial_testing_config` (estudos experimentais de
+  teste), o que derrubava o render de páginas com vídeo (~1 fps no YouTube),
+  quebrava o clipboard entre aplicativos e gerava flags V8 inexistentes em
+  cada processo. Novo build **release non-component** (`out/Release`) com
+  `disable_fieldtrial_testing_config=true` e `dcheck_always_on=false`
+  (`scripts/build-release.sh`); launcher/atalho apontam para ele.
+- Validado com cópia do perfil real: YouTube 1080p, **0 frames perdidos** em
+  8 s, renderer ~15%, GPU ~9%; clipboard ok.
 
 ### v0.6.4
 

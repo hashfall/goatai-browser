@@ -7,3 +7,7 @@ chrome_pgo_phase = 0
 proprietary_codecs = true
 ffmpeg_branding = "Chrome"
 treat_warnings_as_errors = false
+
+# v0.6.5: não aplicar field trials de teste e não abortar em DCHECK
+disable_fieldtrial_testing_config = true
+dcheck_always_on = false

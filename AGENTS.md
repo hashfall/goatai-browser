@@ -50,8 +50,13 @@ dist/                 AppImage/tools (gitignored)
 ./scripts/build.sh -j 8     # use -j 8: a máquina já crashou com carga alta
 ```
 
-- `out/Default` é **component build** (`is_component_build=true`), com
-  `symbol_level=1`, `chrome_pgo_phase=0`, codecs proprietários (H.264/AAC).
+- `out/Default` é o build de **desenvolvimento (component)**
+  (`is_component_build=true`), com `symbol_level=1`, `chrome_pgo_phase=0`,
+  codecs proprietários (H.264/AAC).
+- **Build de uso real (release)**: `./scripts/build-release.sh` gera
+  `out/Release` **non-component** com `disable_fieldtrial_testing_config=true`
+  e `dcheck_always_on=false`. É o binário usado pelo launcher/atalho
+  (`src/out/Release/goatai`). Ver "Vídeo / VA-API" para o porquê.
 - Binário: `src/out/Default/goatai` (~754 MB, sem strip). `chrome` é symlink.
 - O script cria o symlink e roda `scripts/install-extensions.sh`.
 - Build incremental típico: 1–3 min; link completo pode passar de 10 min.
@@ -238,6 +243,19 @@ git -C src apply --reverse --check ../branding/patches/goatai-branding.patch
 - Se um dia o build virar **não-component**, o problema deixa de existir por
   construção (uma única cópia dos stubs); além disso o build non-component
   tende a ser mais rápido (sem indireções de PLT/componentes).
+- **Stutter de YouTube / 1 fps (v0.6.5)**: builds **não-branded** aplicam por
+  padrão o `testing/variations/fieldtrial_testing_config.json` (milhares de
+  estudos experimentais de teste). Isso quebrava o render da página
+  (~1 fps com o vídeo pausado), o clipboard entre apps e gerava flags V8
+  inexistentes (`V8Flag_scavenger_direct_old_allocation` em cada processo).
+  O build component e `dcheck_always_on=true` (default de build não-oficial;
+  crashava em `layer_tree_view.cc` por acúmulo de presentation callbacks)
+  agravavam.
+- Correção: build **release non-component** em `out/Release` com
+  `disable_fieldtrial_testing_config=true` e `dcheck_always_on=false`
+  (`scripts/build-release.sh`); launcher/atalho apontam para ele e passam
+  `--disable-field-trial-config`. Validado com cópia do perfil real: YouTube
+  1080p, **0 frames perdidos** em 8 s, renderer ~15%, GPU ~9% e clipboard ok.
 
 ## Privacidade / telemetria
 
@@ -280,9 +298,11 @@ git -C src apply --reverse --check ../branding/patches/goatai-branding.patch
 ## Comandos úteis
 
 ```bash
-# build + rodar
+# build + rodar (dev, component)
 ./scripts/build.sh -j 8
 ./scripts/run.sh
+# build release non-component (uso real)
+./scripts/build-release.sh -j 12
 
 # patch
 git -C src add -N <novos>

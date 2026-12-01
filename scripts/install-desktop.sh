@@ -5,7 +5,9 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 DATA="${XDG_DATA_HOME:-$HOME/.local/share}"
 APPS="$DATA/applications"
 ICONS="$DATA/icons/hicolor"
-BIN="$ROOT/src/out/Default/goatai"
+# Prefere o build release (non-component); cai para o de dev se não existir.
+BIN="$ROOT/src/out/Release/goatai"
+[ -x "$BIN" ] || BIN="$ROOT/src/out/Default/goatai"
 PROFILE="$ROOT/.run/profile"
 
 if [ ! -x "$BIN" ]; then
@@ -29,7 +31,7 @@ Type=Application
 Name=Goatai
 GenericName=Web Browser
 Comment=Navegador Goatai baseado em Chromium
-Exec=env CHROME_DESKTOP=goatai.desktop "$BIN" --load-extension="$ROOT/extensions/goatai_ai" --user-data-dir="$PROFILE" --no-first-run --no-default-browser-check %U
+Exec=env CHROME_DESKTOP=goatai.desktop "$BIN" --load-extension="$ROOT/extensions/goatai_ai" --user-data-dir="$PROFILE" --no-first-run --no-default-browser-check --disable-field-trial-config %U
 Icon=goatai
 Terminal=false
 Categories=Network;WebBrowser;
