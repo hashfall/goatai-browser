@@ -423,6 +423,120 @@ document.querySelectorAll('#nav button').forEach((b) => {
   });
 });
 
+// ------------------------------------------------- arrastar e soltar arquivos
+// APK → instala; outros arquivos → /sdcard/Download (indexados na Galeria).
+
+const dropZone = $('drop');
+const toast = $('toast');
+const UPLOAD_CHUNK = 1 << 20;  // 1 MiB por mensagem
+let toastTimer = null;
+let dragDepth = 0;
+let uploading = Promise.resolve();
+
+function showToast(text, {error = false, sticky = false} = {}) {
+  clearTimeout(toastTimer);
+  toast.textContent = text;
+  toast.classList.toggle('error', error);
+  toast.hidden = false;
+  if (!sticky) toastTimer = setTimeout(() => (toast.hidden = true), error ? 8000 : 4000);
+}
+
+function hasFiles(e) {
+  return [...(e.dataTransfer?.types || [])].includes('Files');
+}
+
+function blobToBase64(blob) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result).split(',', 2)[1] || '');
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(blob);
+  });
+}
+
+function formatSize(bytes) {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1 << 20) return `${(bytes / 1024).toFixed(0)} KB`;
+  return `${(bytes / (1 << 20)).toFixed(1)} MB`;
+}
+
+async function uploadFile(file, index, total) {
+  const label = total > 1 ? `[${index}/${total}] ${file.name}` : file.name;
+  const isApk = /\.apk$/i.test(file.name);
+  const begin = await bridge.call('upload_begin', {name: file.name, size: file.size});
+  try {
+    for (let offset = 0; offset < file.size; offset += UPLOAD_CHUNK) {
+      const data = await blobToBase64(file.slice(offset, offset + UPLOAD_CHUNK));
+      await bridge.call('upload_chunk', {id: begin.id, data});
+      const done = Math.min(offset + UPLOAD_CHUNK, file.size);
+      showToast(`Enviando ${label}\n${formatSize(done)} de ${formatSize(file.size)} ` +
+          `(${Math.round(done * 100 / Math.max(file.size, 1))}%)`, {sticky: true});
+    }
+    showToast(isApk ? `Instalando ${label}…` : `Copiando ${label} para Download…`, {sticky: true});
+    const r = await bridge.call('upload_end', {id: begin.id}, 15 * 60 * 1000);
+    return r.installed ? `✓ ${r.installed} instalado` : `✓ ${file.name} → Download`;
+  } catch (e) {
+    bridge.send('upload_abort', {id: begin.id});
+    throw e;
+  }
+}
+
+async function uploadFiles(files) {
+  const results = [];
+  for (const [i, file] of files.entries()) {
+    try {
+      results.push(await uploadFile(file, i + 1, files.length));
+    } catch (e) {
+      results.push(`✗ ${file.name}: ${e.message}`);
+    }
+  }
+  const failed = results.some((r) => r.startsWith('✗'));
+  showToast(results.join('\n'), {error: failed});
+}
+
+const stage = $('stage');
+
+stage.addEventListener('dragenter', (e) => {
+  if (!hasFiles(e)) return;
+  e.preventDefault();
+  dragDepth++;
+  dropZone.hidden = false;
+});
+
+stage.addEventListener('dragover', (e) => {
+  if (!hasFiles(e)) return;
+  e.preventDefault();
+  e.dataTransfer.dropEffect = 'copy';
+});
+
+stage.addEventListener('dragleave', (e) => {
+  if (!hasFiles(e)) return;
+  dragDepth = Math.max(0, dragDepth - 1);
+  if (!dragDepth) dropZone.hidden = true;
+});
+
+stage.addEventListener('drop', (e) => {
+  if (!hasFiles(e)) return;
+  e.preventDefault();
+  dragDepth = 0;
+  dropZone.hidden = true;
+  const files = [...e.dataTransfer.files].filter((f) => f.size > 0 || f.type);
+  if (!files.length) {
+    showToast('Nada para enviar (pastas não são suportadas).', {error: true});
+    return;
+  }
+  if (!state.status?.serial) {
+    showToast('Nenhum Android conectado para receber os arquivos.', {error: true});
+    return;
+  }
+  // Envios em fila: um arrasto novo espera o anterior terminar.
+  uploading = uploading.then(() => uploadFiles(files));
+});
+
+// Evita que soltar fora da área abra o arquivo no lugar do painel.
+window.addEventListener('dragover', (e) => e.preventDefault());
+window.addEventListener('drop', (e) => e.preventDefault());
+
 // ------------------------------------------------------------- conexão
 
 async function connect() {

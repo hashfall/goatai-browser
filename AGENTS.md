@@ -251,6 +251,14 @@ git -C src apply --reverse --check ../branding/patches/goatai-branding.patch
   (`GOATAI_ANDROID_GPU` muda o modo). O `auto` sem janela caía em software
   (llvmpipe): qemu a ~400% de CPU e snapshot invalidado a cada boot (boot do
   zero). Com host: ~50–70% e boot por snapshot em ~10 s.
+- **Arrastar e soltar** arquivos na tela do Android: o painel envia em
+  pedaços de 1 MiB (`upload_begin/chunk/end`) e a ponte grava em
+  `~/.local/share/goatai/android/uploads/`; `.apk` → `adb install -r -t` (o
+  temporário mantém a extensão, senão o adb recusa); outros →
+  `/sdcard/Download/` + indexação no MediaStore (SCAN_FILE do scrcpy ou
+  broadcast), então fotos/vídeos aparecem na galeria.
+- `--parent-pid <pid>` na ponte: vigia outro processo (útil para trocar a
+  ponte de um navegador já aberto sem reiniciá-lo).
 - Teste: `--goatai-open-android` (e `--goatai-open-chat`) abrem o dock no
   startup.
 - Extensões não podem ter arquivos começando com `_` (ex.: `__pycache__`):

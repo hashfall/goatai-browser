@@ -449,6 +449,7 @@ class ScrcpySession:
 class Bridge:
     def __init__(self):
         self.clients = set()
+        self.uploads = {}
         self.serial = None
         self.session = None
         self.session_lock = asyncio.Lock()
@@ -943,6 +944,85 @@ class Bridge:
 
     # -------------------------------------------------------------- comandos
 
+    # ------------------------------------------------------ envio de arquivos
+    # O painel manda o arquivo em pedaços (base64) e a ponte grava num
+    # temporário; no fim: APK → adb install; outros → /sdcard/Download.
+
+    async def upload_begin(self, client, args):
+        name = os.path.basename(str(args.get('name', '')).replace('\\', '/')).strip()
+        name = re.sub(r'[\x00-\x1f/]', '_', name).lstrip('.') or 'arquivo'
+        size = int(args.get('size', 0))
+        if size > (4 << 30):
+            raise RuntimeError('arquivo grande demais (máx. 4 GB)')
+        await self.require_serial()
+        updir = os.path.join(DATA_DIR, 'uploads')
+        os.makedirs(updir, exist_ok=True)
+        upload_id = f'{int(time.time() * 1000)}{random.getrandbits(24):06x}'
+        # Mantém a extensão: o `adb install` recusa arquivos sem ".apk".
+        ext = os.path.splitext(name)[1].lower()
+        path = os.path.join(updir, upload_id + (ext if re.fullmatch(r'\.[a-z0-9]{1,8}', ext) else ''))
+        self.uploads[upload_id] = {
+            'name': name, 'size': size, 'path': path, 'written': 0,
+            'file': open(path, 'wb'), 'client': client,
+        }
+        return {'id': upload_id, 'name': name}
+
+    async def upload_chunk(self, args):
+        up = self.uploads.get(str(args.get('id')))
+        if not up:
+            raise RuntimeError('envio desconhecido ou cancelado')
+        data = base64.b64decode(args.get('data', ''))
+        up['file'].write(data)
+        up['written'] += len(data)
+        if up['written'] > up['size']:
+            self.upload_discard(str(args.get('id')))
+            raise RuntimeError('arquivo maior que o anunciado')
+        return {'written': up['written']}
+
+    def upload_discard(self, upload_id):
+        up = self.uploads.pop(upload_id, None)
+        if up:
+            up['file'].close()
+            try:
+                os.remove(up['path'])
+            except OSError:
+                pass
+
+    async def upload_end(self, args):
+        upload_id = str(args.get('id'))
+        up = self.uploads.get(upload_id)
+        if not up:
+            raise RuntimeError('envio desconhecido ou cancelado')
+        up['file'].close()
+        try:
+            if up['written'] != up['size']:
+                raise RuntimeError(f'envio incompleto ({up["written"]} de {up["size"]} bytes)')
+            serial = await self.require_serial()
+            name = up['name']
+            if name.lower().endswith('.apk') and not args.get('no_install'):
+                rc, out, err = await run(ADB, '-s', serial, 'install', '-r', '-t', up['path'],
+                                         timeout=600)
+                text = (out.decode(errors='replace') + '\n' + err).strip()
+                if rc != 0 or 'Success' not in text:
+                    reason = re.findall(r'(?:Failure|Error|error)[^\n]*', text)
+                    raise RuntimeError(f'falha ao instalar {name}: '
+                                       f'{(reason[-1] if reason else text)[-300:]}')
+                return {'installed': name}
+            dest = f'/sdcard/Download/{name}'
+            await adb(serial, 'push', up['path'], dest, timeout=600)
+            # Indexa no MediaStore (Galeria, Arquivos). Pelo scrcpy quando há
+            # sessão (SCAN_FILE); senão pelo broadcast clássico.
+            s = self.session
+            if s and not s.closed:
+                data = dest.encode()
+                await s.send_control(struct.pack('!BI', 22, len(data)) + data)
+            else:
+                await self.shell('am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE '
+                                 f'-d {shlex.quote("file://" + dest)} >/dev/null 2>&1 || true')
+            return {'pushed': dest}
+        finally:
+            self.upload_discard(upload_id)
+
     async def handle_command(self, client, msg):
         cmd = msg.get('cmd')
         args = msg.get('args') or {}
@@ -991,6 +1071,15 @@ class Bridge:
                 await s.send_control(bytes([4, 0]))
                 await s.send_control(bytes([4, 1]))
             return {}
+        if cmd == 'upload_begin':
+            return await self.upload_begin(client, args)
+        if cmd == 'upload_chunk':
+            return await self.upload_chunk(args)
+        if cmd == 'upload_end':
+            return await self.upload_end(args)
+        if cmd == 'upload_abort':
+            self.upload_discard(str(args.get('id')))
+            return {}
         if cmd == 'agent':
             return await self.agent(str(args.get('cmd', '')), args.get('args') or {})
         raise RuntimeError(f'comando desconhecido: {cmd}')
@@ -1024,6 +1113,9 @@ class Bridge:
         finally:
             client.closed = True
             self.clients.discard(client)
+            for upload_id, up in list(self.uploads.items()):
+                if up['client'] is client:
+                    self.upload_discard(upload_id)
             if client.video:
                 self.schedule_session_stop()
             writer.close()
@@ -1060,15 +1152,31 @@ async def watch_parent(parent, stop):
         await asyncio.sleep(2)
 
 
+async def watch_pid(pid, stop):
+    while not stop.is_set():
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            log(f'processo {pid} encerrado; saindo')
+            stop.set()
+            return
+        except PermissionError:
+            pass
+        await asyncio.sleep(2)
+
+
 async def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--watch-parent', action='store_true',
                         help='sai quando o processo pai terminar')
+    parser.add_argument('--parent-pid', type=int, default=0,
+                        help='sai quando esse processo (o navegador) terminar')
     parser.add_argument('--log-file', default=None,
                         help='grava o log nesse arquivo (padrão com --watch-parent: '
                              '~/.local/share/goatai/android/bridge.log)')
     opts = parser.parse_args()
-    log_file = opts.log_file or (os.path.join(DATA_DIR, 'bridge.log') if opts.watch_parent else None)
+    watching = opts.watch_parent or opts.parent_pid
+    log_file = opts.log_file or (os.path.join(DATA_DIR, 'bridge.log') if watching else None)
     if log_file:
         os.makedirs(os.path.dirname(log_file), exist_ok=True)
         sys.stderr = open(log_file, 'a', buffering=1, encoding='utf-8')
@@ -1084,7 +1192,9 @@ async def main():
     loop = asyncio.get_running_loop()
     for sig in (signal.SIGINT, signal.SIGTERM):
         loop.add_signal_handler(sig, stop.set)
-    if opts.watch_parent:
+    if opts.parent_pid:
+        asyncio.create_task(watch_pid(opts.parent_pid, stop))
+    elif opts.watch_parent:
         asyncio.create_task(watch_parent(os.getppid(), stop))
     await stop.wait()
     # Fecha os clientes antes: no Python 3.12+ wait_closed() espera todas as
