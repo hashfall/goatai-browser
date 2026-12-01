@@ -1,6 +1,6 @@
 # GoatAI Browser
 
-**Versão atual: v0.6.5** — Chromium 160.0.8187.0
+**Versão atual: v0.6.6** — Chromium 160.0.8187.0
 
 Navegador baseado no Chromium (upstream, sem histórico), com branding Goatai,
 tema retrô vaporwave (cantos retos, bordas neon), abas verticais e
@@ -8,8 +8,14 @@ folders de pins com perfis de cor.
 
 ## Versão
 
-- `VERSION` / tag git `v0.6.5`
+- `VERSION` / tag git `v0.6.6`
 - Commit de referência: o commit imediatamente anterior à tag
+
+### v0.6.6
+
+- Sidebar vertical: removidos os botões **"Tab groups"** e **"Tab search"** do
+  topo (combo `TabStripComboButton`), a pedido. Ficam só o botão de colapsar e
+  o "+" de nova aba; `browser_view.cc` ganhou guarda para o combo ausente.
 
 ### v0.6.5
 

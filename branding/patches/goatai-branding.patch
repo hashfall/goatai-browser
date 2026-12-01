@@ -17064,7 +17064,7 @@ index fac2f4211e..30499f76cd 100644
    deps = [
      ":app_menu_button",
 diff --git a/chrome/browser/ui/views/frame/browser_view.cc b/chrome/browser/ui/views/frame/browser_view.cc
-index ee0ace7939..80fd66c910 100644
+index ee0ace7939..c2144c2e43 100644
 --- a/chrome/browser/ui/views/frame/browser_view.cc
 +++ b/chrome/browser/ui/views/frame/browser_view.cc
 @@ -3,6 +3,7 @@
@@ -17106,7 +17106,18 @@ index ee0ace7939..80fd66c910 100644
  }
  
  bool BrowserView::IsToolbarShowing() const {
-@@ -4938,6 +4954,11 @@ void BrowserView::AddedToWidget() {
+@@ -4208,6 +4224,10 @@ void BrowserView::UpdateTabSearchBubbleHost() {
+       vertical_tab_strip_state_controller->ShouldDisplayVerticalTabs()) {
+     auto* combo_button =
+         vertical_tab_strip_region_view_->GetTopContainer()->GetComboButton();
++    // Goatai: o combo_button foi removido da sidebar vertical.
++    if (!combo_button || !combo_button->end_button()) {
++      return;
++    }
+     tab_search_bubble_host_ = std::make_unique<TabSearchBubbleHost>(
+         combo_button->end_button(), browser_.get());
+     combo_button->SetTabSearchBubbleHost(tab_search_bubble_host_.get());
+@@ -4938,6 +4958,11 @@ void BrowserView::AddedToWidget() {
  
    toolbar_->Init();
  
@@ -20158,6 +20169,42 @@ index 63bf787706..31f13e5ef0 100644
  }
  
  int TabStripControlButton::GetFlatCornerRadius() const {
+diff --git a/chrome/browser/ui/views/tabs/vertical/vertical_tab_strip_top_container.cc b/chrome/browser/ui/views/tabs/vertical/vertical_tab_strip_top_container.cc
+index 2574e3a457..4469ca0ebf 100644
+--- a/chrome/browser/ui/views/tabs/vertical/vertical_tab_strip_top_container.cc
++++ b/chrome/browser/ui/views/tabs/vertical/vertical_tab_strip_top_container.cc
+@@ -55,14 +55,8 @@ VerticalTabStripTopContainer::VerticalTabStripTopContainer(
+   collapse_button_->SetProperty(views::kElementIdentifierKey,
+                                 kVerticalTabStripCollapseButtonElementId);
+ 
+-  combo_button_ = AddChildView(std::make_unique<TabStripComboButton>(
+-      browser_, TabStripComboButton::Context::kVerticalTabStrip));
+-  combo_button_->SetPaintToLayer();
+-  combo_button_->layer()->SetFillsBoundsOpaquely(false);
+-  combo_button_->SetOrientation(
+-      combo_button_orientation_ = state_controller->IsCollapsed()
+-                                      ? views::LayoutOrientation::kVertical
+-                                      : views::LayoutOrientation::kHorizontal);
++  // Goatai: sem os botões "Tab groups"/"Tab search" no topo da sidebar.
++  // combo_button_ permanece nulo; layout e BrowserView tratam esse caso.
+ 
+   if (organizer_panel::IsOrganizerPanelFeatureEnabled() && state_controller_) {
+     auto invalidate_layout = base::BindRepeating(
+@@ -79,9 +73,11 @@ VerticalTabStripTopContainer::~VerticalTabStripTopContainer() = default;
+ 
+ void VerticalTabStripTopContainer::Layout(PassKey) {
+   LayoutSuperclass<views::View>(this);
+-  combo_button_->SetOrientation(combo_button_orientation_);
+-  combo_button_->SetClipLayerToVisibleBounds(
+-      !GetLocalBounds().Contains(combo_button_->bounds()));
++  if (combo_button_) {
++    combo_button_->SetOrientation(combo_button_orientation_);
++    combo_button_->SetClipLayerToVisibleBounds(
++        !GetLocalBounds().Contains(combo_button_->bounds()));
++  }
+ }
+ 
+ void VerticalTabStripTopContainer::VisibilityChanged(views::View* starting_from,
 diff --git a/chrome/browser/ui/views/toolbar/toolbar_view.cc b/chrome/browser/ui/views/toolbar/toolbar_view.cc
 index 6c8c3d3fb1..8cda4d2d70 100644
 --- a/chrome/browser/ui/views/toolbar/toolbar_view.cc

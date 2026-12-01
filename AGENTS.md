@@ -134,6 +134,11 @@ git -C src apply --reverse --check ../branding/patches/goatai-branding.patch
 - O folder bar acompanha o **hover**: `UpdateFolderBarCollapseState()` usa
   `controller_collapsed && !is_expanded_on_hover_`; no hover mostra
   folders+pins+"+", e volta ao collapsed ao sair (sem sumir).
+- O topo da sidebar vertical **não tem** os botões "Tab groups"/"Tab search":
+  o `TabStripComboButton` foi removido em
+  `vertical_tab_strip_top_container.cc` (combo nulo) e `browser_view.cc`
+  (TabSearchBubbleHost) ganhou guarda para o combo ausente. Ficam só o
+  colapsar e o "+" de nova aba.
 - Durante a animação de largura (`BeginWidthAnimation`/`EndWidthAnimation`),
   o folder bar congela a altura de partida e comprime as linhas
   (`row_step`) para os ícones se sobreporem sem empurrar as abas; ao terminar,
