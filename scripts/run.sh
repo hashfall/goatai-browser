@@ -10,6 +10,6 @@ unset CHROME_DESKTOP
 "$ROOT/scripts/install-extensions.sh"
 PROFILE="${GOATAI_USER_DATA_DIR:-$ROOT/.run/profile}"
 mkdir -p "$PROFILE"
-exec "$BIN" --load-extension="$ROOT/extensions/goatai_ai" \
+exec "$BIN" --load-extension="$ROOT/extensions/goatai_ai,$ROOT/extensions/goatai_android" \
   --user-data-dir="$PROFILE" --no-first-run --no-default-browser-check \
   --disable-field-trial-config --silent-debugger-extension-api "$@"

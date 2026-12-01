@@ -9,7 +9,7 @@ redescobrir o contexto.
   com identidade própria, tema retrô vaporwave, abas verticais, folders de
   pins, painel de IA e auto-hide da toolbar.
 - Repositório: `https://github.com/hashfall/goatai-browser` (privado).
-- Versão atual: **0.5.4** (`VERSION`), tag `v0.5.4`.
+- Versão atual: **0.7.0** (`VERSION`), tag `v0.7.0`.
 - Revisão do Chromium: `53b8c80407` (`windows/CHROMIUM_REVISION`).
 - Commits do projeto: identidade `Goatai <dev@goatai.local>` via
   `git -c user.name=Goatai -c user.email=dev@goatai.local commit`.
@@ -36,7 +36,7 @@ scripts/              build.sh, run.sh, install-*.sh, package-appimage.sh
 scripts/windows/      bootstrap.ps1, build.ps1
 branding/             patch completo + recursos de marca
 branding/patches/goatai-branding.patch
-extensions/           external_extensions.json + goatai_ai/ (extensão do painel)
+extensions/           external_extensions.json + goatai_ai/ (IA) + goatai_android/ (Android)
 windows/              args.gn, CHROMIUM_REVISION, goatai.cmd
 docs/                 BUILD_WINDOWS.md, PACKAGING_APPIMAGE.md
 dist/                 AppImage/tools (gitignored)
@@ -94,7 +94,7 @@ git -C src apply --reverse --check ../branding/patches/goatai-branding.patch
   esquecemos isso uma vez; o patch ficou sem o drag chip).
 - Versão: `VERSION` + tag anotada + release (`gh release create`), com
   changelog no README. Tags existentes: v0.1.0, v0.1.1, v0.2.0, v0.2.1,
-  v0.3.0, v0.4.0, v0.5.0–v0.5.4.
+  v0.3.0, v0.4.0, v0.5.0–v0.5.4, v0.6.x, v0.7.0.
 - Commits no repo raiz; `src/` nunca é commitado.
 
 ## Funcionalidades implementadas
@@ -192,7 +192,7 @@ git -C src apply --reverse --check ../branding/patches/goatai-branding.patch
 - Chave: `chrome.storage.local` (disco, persiste). Não vai para páginas nem
   logs; requisições partem da extensão. (Existe um backend nativo com OSCrypt
   em `chrome/browser/ui/webui/goatai_chat/`, mas o painel usa a extensão.)
-- Agente de navegação (extensão 0.3.0), **sem limite de etapas** (limite
+- Agente de navegação (extensão 0.3.0+; 0.4.0 com `android_*`), **sem limite de etapas** (limite
   opcional nas configurações; botão ■ para parar):
   - `agent/base.md`: regras fixas (ciclo observar→agir→verificar, segurança,
     `ask_user` para senha/2FA/CAPTCHA/pagamento). `skills/*.md`: SIGA
@@ -212,6 +212,41 @@ git -C src apply --reverse --check ../branding/patches/goatai-branding.patch
   (`~/.config/goatai/extensions/goatai_ai`) porque o ID de extensão unpacked
   depende do caminho; sem isso a chave salva se perderia.
 - Arquivos: `extensions/goatai_ai/{manifest.json,panel.html,panel.css,panel.js}`.
+
+## Painel Goatai Android
+
+- Extensão `extensions/goatai_android` (ID fixo
+  `mapfbhmcmmlkkhlmelcnodkdkpjpecia` pela `key` do manifest; não depende do
+  caminho). Carregada por `--load-extension=<goatai_ai>,<goatai_android>`.
+- **Dock**: a entrada `kGoataiChat` virou um dock com dois painéis lado a lado
+  (`goatai_chat_side_panel_web_view.cc`): `GoataiDockController` (dono: a
+  própria `SidePanelEntry`, via propriedade owned) guarda quais painéis estão
+  abertos e ajusta a largura (`SidePanel::SetPanelWidth`; Android fixo em
+  400 px, IA flexível; ao esconder grava no pref só a largura da IA). Header
+  nativo do side panel desligado; cada painel tem o próprio cabeçalho com X.
+- Ação da toolbar do Android: ID **dinâmico** (`GoataiAndroidActionId()`,
+  `ActionIdMap::CreateActionId`) para não mexer em `chrome_action_id.h` (que
+  recompilaria quase todo o browser). Destaque dos botões feito pelo dock
+  (`PinnedToolbarActions::UpdateActionState`).
+- Ao abrir o painel Android o navegador sobe a ponte
+  `bridge/goatai_android_bridge.py --watch-parent` (Python stdlib, porta
+  `127.0.0.1:27190`, log em `~/.local/share/goatai/android/bridge.log`). Ela
+  só aceita WebSocket com Origin da extensão; sai quando o navegador morre e
+  desliga o emulador que ela própria ligou.
+- Vídeo: scrcpy-server **5.0.1** (baixado com SHA-256 fixo para
+  `~/.local/share/goatai/android/` ou `/usr/share/scrcpy/scrcpy-server`).
+  O protocolo do scrcpy muda a cada versão: ao atualizar, conferir
+  `doc/develop.md` e `ControlMessageReader.java` da tag. Os metadados do
+  aparelho só chegam depois que **todos** os sockets conectam.
+- Dump de UI: `bridge/goatai-uidump.jar` (fonte em `bridge/uidump/`,
+  `build.sh` recompila com javac+d8). O `uiautomator dump` padrão falha
+  ("could not get idle state") em telas com animação contínua.
+- Goatai IA → Android: `chrome.runtime.sendMessage(<id android>)`; o service
+  worker da Goatai Android só atende a extensão chamada "Goatai IA".
+- Teste: `--goatai-open-android` (e `--goatai-open-chat`) abrem o dock no
+  startup.
+- Extensões não podem ter arquivos começando com `_` (ex.: `__pycache__`):
+  o Chrome recusa carregar.
 
 ## AppImage (Linux)
 

@@ -55,11 +55,14 @@ for loc in en-US pt-BR es; do
   [[ -f "$OUT/locales/$loc.pak" ]] && cp -a "$OUT/locales/$loc.pak" "$APP/locales/"
 done
 
-# Extensões externas (uBOL, Tampermonkey, OpenCode Browse) e a Goatai IA.
+# Extensões externas (uBOL, Tampermonkey, OpenCode Browse), a Goatai IA e a
+# Goatai Android (ID fixo pela "key" do manifest; roda direto do AppImage).
 mkdir -p "$APP/extensions"
 [[ -f "$ROOT/extensions/external_extensions.json" ]] && \
   cp -a "$ROOT/extensions/external_extensions.json" "$APP/extensions/"
 cp -a "$ROOT/extensions/goatai_ai" "$APP/extensions/"
+cp -a "$ROOT/extensions/goatai_android" "$APP/extensions/"
+find "$APP/extensions/goatai_android" -name '__pycache__' -prune -exec rm -rf {} +
 
 echo "== strip (cópia; os originais ficam intactos)"
 find "$APP" -maxdepth 1 -type f \
@@ -88,7 +91,7 @@ fi
 export CHROME_DESKTOP=goatai.desktop
 exec "$APP/goatai" \
   --user-data-dir="$PROFILE" \
-  --load-extension="$EXT_DST" \
+  --load-extension="$EXT_DST,$APP/extensions/goatai_android" \
   --no-first-run --no-default-browser-check \
   --disable-setuid-sandbox \
   --silent-debugger-extension-api \

@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Goatai Android</title>
+  <link rel="stylesheet" href="panel.css">
+</head>
+<body>
+  <header id="bar">
+    <span id="dot" class="dot off" title="Ponte"></span>
+    <select id="device" title="Dispositivo"></select>
+    <select id="avd" title="AVD do emulador" hidden></select>
+    <button id="power-emu" class="small" hidden>Ligar</button>
+    <span id="info"></span>
+  </header>
+
+  <main id="stage">
+    <canvas id="screen" tabindex="0"></canvas>
+    <div id="overlay">
+      <div id="overlay-text">Conectando à ponte…</div>
+      <button id="overlay-action" hidden></button>
+    </div>
+  </main>
+
+  <nav id="nav">
+    <button data-key="4" title="Voltar (botão direito do mouse / Esc)">◁</button>
+    <button data-key="3" title="Início (botão do meio)">○</button>
+    <button data-key="187" title="Apps recentes">▢</button>
+    <span class="sep"></span>
+    <button data-key="25" title="Volume −">V−</button>
+    <button data-key="24" title="Volume +">V+</button>
+    <button data-cmd="rotate" title="Girar">⟳</button>
+    <button data-cmd="notifications" title="Notificações">⌄</button>
+    <button data-key="26" title="Energia">⏻</button>
+  </nav>
+
+  <script src="bridge_client.js"></script>
+  <script src="panel.js"></script>
+</body>
+</html>

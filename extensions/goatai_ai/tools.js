@@ -1142,8 +1142,48 @@ const GoataiTools = (() => {
 
   const ALIASES = {get_page: 'snapshot', read: 'read_page', goto: 'navigate', open: 'open_tab'};
 
+  // ---------------------------------------------------------------- Android
+  // As ações android_* vão para a extensão Goatai Android (ID fixo pela
+  // "key" do manifest), que fala com a ponte local (scrcpy/adb).
+  const ANDROID_EXTENSION_ID = 'mapfbhmcmmlkkhlmelcnodkdkpjpecia';
+  const ANDROID_ACTIONS = {
+    android_status: 'status', android_start: 'start_emulator', android_ui: 'ui',
+    android_screenshot: 'screenshot', android_tap: 'tap', android_swipe: 'swipe',
+    android_type: 'type', android_key: 'key', android_apps: 'apps',
+    android_open_app: 'open_app', android_open_url: 'open_url', android_shell: 'shell',
+    android_install_apk: 'install_apk', android_wait_for: 'wait_for',
+  };
+
+  async function android(action, args) {
+    const cmd = ANDROID_ACTIONS[action];
+    if (!cmd) throw new Error(`ação android desconhecida: ${action}`);
+    let reply;
+    try {
+      reply = await chrome.runtime.sendMessage(ANDROID_EXTENSION_ID,
+          {type: 'goatai-android', cmd, args});
+    } catch (e) {
+      throw new Error('extensão Goatai Android não está instalada/ativa');
+    }
+    if (!reply) throw new Error('extensão Goatai Android não respondeu');
+    if (!reply.ok) return {ok: false, error: reply.error};
+    const r = reply.result || {};
+    if (cmd === 'ui') return {ok: true, snapshot: r.ui};
+    if (cmd === 'wait_for') return {ok: true, found: r.found, snapshot: r.ui};
+    if (cmd === 'screenshot') {
+      return {ok: true, image: r.image, info: `captura do Android ${r.width}x${r.height}`};
+    }
+    if (cmd === 'status') {
+      return {
+        ok: true, serial: r.serial, booting: r.booting, avds: r.avds,
+        devices: (r.devices || []).map((d) => `${d.serial} (${d.state})`),
+      };
+    }
+    return {ok: true, ...r};
+  }
+
   async function execute(action, args = {}) {
     action = ALIASES[action] || action;
+    if (String(action).startsWith('android_')) return android(action, args);
     const pinned = args.tab_id ?? (action === 'switch_tab' || action === 'close_tab' ? undefined : args.tabId);
     if (pinned !== undefined && pinned !== null && pinned !== '') {
       const t = await chrome.tabs.get(Number(pinned)).catch(() => null);

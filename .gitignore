@@ -19,3 +19,4 @@
 # Ferramentas locais
 /.cache/
 dist/
+__pycache__/

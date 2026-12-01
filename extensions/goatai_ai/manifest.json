@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Goatai IA",
-  "version": "0.3.2",
+  "version": "0.4.0",
   "description": "Agente de IA do Goatai que navega e executa tarefas no navegador.",
   "permissions": [
     "storage",

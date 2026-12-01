@@ -35,6 +35,9 @@ const SKILLS = [
     words: /twitter|tweet|\bx\.com\b|\b(no|do|ao|pelo) x\b/i},
   {id: 'tiktok', file: 'skills/tiktok.md', hosts: ['tiktok.com'],
     words: /tik ?tok/i},
+  // Emulador/aparelho Android (extensão Goatai Android + ponte local).
+  {id: 'android', file: 'skills/android.md', hosts: [],
+    words: /android|emulador|celular|smartphone|\bapk\b|play ?store|\bno (app|aplicativo)\b/i},
 ];
 
 // Quantos resultados de ação recentes ficam completos no histórico; os mais
@@ -478,6 +481,10 @@ Ações:
 - run_js {"code":"return document.title","frame":"f5"} → JavaScript na
   página (último recurso; útil para extrair dados estruturados). "frame"
   (ou "ref") executa dentro do iframe correspondente.
+- android_* → controla o emulador/aparelho Android do painel Goatai Android
+  (android_status, android_ui, android_tap, android_type, android_swipe,
+  android_key, android_screenshot, android_open_app…); detalhes na skill
+  android, ativada ao citar Android/emulador/celular/app.
 - ask_user {"message":"⏸️ ..."} → PAUSA e espera o usuário (senha, 2FA,
   CAPTCHA, login, confirmação de ação sensível, dúvida que só ele resolve).
 Apenas http/https; nada de arquivos locais ou páginas internas do navegador.`;
@@ -759,6 +766,7 @@ async function runAgent(signal) {
         pause = String(args.message || 'Tarefa concluída.');
         break;
       }
+      if (String(item.action).startsWith('android_')) state.skills.add('android');
       setStatus(`Etapa ${step} · ${item.action}…`);
       const line = addMessage('action', `▶ ${item.action} ${shortArgs(args)}`);
       let result;

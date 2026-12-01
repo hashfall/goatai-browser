@@ -16510,7 +16510,7 @@ index 7d71d0035f..af83d5fe73 100644
    E(kActionSidePanelShowHistoryCluster, IDC_SHOW_HISTORY_CLUSTERS_SIDE_PANEL) \
    E(kActionSidePanelShowHistory, IDC_SHOW_HISTORY_SIDE_PANEL) \
 diff --git a/chrome/browser/ui/browser_actions.cc b/chrome/browser/ui/browser_actions.cc
-index aaff7626c1..9b2349b050 100644
+index aaff7626c1..4206781c9a 100644
 --- a/chrome/browser/ui/browser_actions.cc
 +++ b/chrome/browser/ui/browser_actions.cc
 @@ -3,6 +3,7 @@
@@ -16521,18 +16521,45 @@ index aaff7626c1..9b2349b050 100644
  
  #include <memory>
  #include <optional>
-@@ -494,6 +495,15 @@ void BrowserActions::InitializeSidePanelActions() {
+@@ -179,6 +180,7 @@
+ #include "chrome/browser/ui/views/file_system_access/file_system_access_bubble_controller.h"
+ #include "chrome/browser/ui/views/frame/browser_view.h"
+ #include "chrome/browser/ui/views/frame/toolbar_button_provider.h"
++#include "chrome/browser/ui/views/side_panel/goatai_chat/goatai_chat_side_panel_web_view.h"
+ #include "chrome/browser/ui/views/js_optimization/js_optimizations_page_action_controller.h"
+ #include "chrome/browser/ui/views/location_bar/cookie_controls/cookie_controls_page_action_controller.h"
+ #include "chrome/browser/ui/views/location_bar/lens_overlay_homework_page_action_controller.h"
+@@ -494,6 +496,34 @@ void BrowserActions::InitializeSidePanelActions() {
                CreateToggleSidePanelActionCallback(
                    SidePanelEntryKey(SidePanelEntryId::kBookmarks), bwi)))
            .Build());
++  // Goatai: IA e Android são painéis do mesmo dock (entrada kGoataiChat);
++  // cada botão liga/desliga o seu painel e eles ficam lado a lado.
++  auto goatai_dock_toggle = [](BrowserWindowInterface* bwi,
++                               GoataiDockPane pane, actions::ActionItem* item,
++                               actions::ActionInvocationContext context) {
++    ToggleGoataiDockPane(bwi, bwi->GetProfile(), pane);
++  };
 +  root_action_item_->AddChild(
 +      SidePanelAction(SidePanelEntryId::kGoataiChat, IDS_GOATAI_CHAT_TITLE,
 +                      IDS_GOATAI_CHAT_TITLE, vector_icons::kChatSparkIcon,
 +                      kActionSidePanelShowGoataiChat, bwi, true)
++          .SetInvokeActionCallback(base::BindRepeating(
++              goatai_dock_toggle, bwi, GoataiDockPane::kChat))
++          .Build());
++  root_action_item_->AddChild(
++      SidePanelAction(SidePanelEntryId::kGoataiChat, IDS_GOATAI_CHAT_TITLE,
++                      IDS_GOATAI_CHAT_TITLE, kSmartphoneRefreshOldIcon,
++                      GoataiAndroidActionId(), bwi, true)
++          .SetText(u"Goatai Android")
++          .SetTooltipText(u"Goatai Android")
++          .SetInvokeActionCallback(base::BindRepeating(
++              goatai_dock_toggle, bwi, GoataiDockPane::kAndroid))
 +          .Build());
 +  if (PinnedToolbarActionsModel* pinned =
 +          PinnedToolbarActionsModel::Get(profile)) {
 +    pinned->UpdatePinnedState(kActionSidePanelShowGoataiChat, true);
++    pinned->UpdatePinnedState(GoataiAndroidActionId(), true);
 +  }
    root_action_item_->AddChild(
        SidePanelAction(SidePanelEntryId::kReadingList, IDS_READ_LATER_TITLE,
@@ -19869,64 +19896,533 @@ index 474f5a179c..c9033ee480 100644
      "//chrome/browser/ui/webui/side_panel/comments",
 diff --git a/chrome/browser/ui/views/side_panel/goatai_chat/goatai_chat_side_panel_web_view.cc b/chrome/browser/ui/views/side_panel/goatai_chat/goatai_chat_side_panel_web_view.cc
 new file mode 100644
-index 0000000000..3966db97a5
+index 0000000000..946a39172a
 --- /dev/null
 +++ b/chrome/browser/ui/views/side_panel/goatai_chat/goatai_chat_side_panel_web_view.cc
-@@ -0,0 +1,84 @@
+@@ -0,0 +1,569 @@
 +// Copyright 2026 Goatai. All rights reserved.
 +// Use of this source code is governed by a BSD-style license.
 +
 +#include "chrome/browser/ui/views/side_panel/goatai_chat/goatai_chat_side_panel_web_view.h"
 +
++#include <algorithm>
++#include <array>
 +#include <memory>
++#include <string>
++#include <string_view>
++#include <utility>
++#include <vector>
 +
++#include "base/callback_list.h"
++#include "base/files/file_path.h"
++#include "base/files/file_util.h"
 +#include "base/functional/bind.h"
 +#include "base/functional/callback_helpers.h"
++#include "base/memory/raw_ptr.h"
++#include "base/process/kill.h"
++#include "base/process/launch.h"
++#include "base/task/thread_pool.h"
++#include "base/time/time.h"
++#include "chrome/app/vector_icons/vector_icons.h"
 +#include "chrome/browser/profiles/profile.h"
++#include "chrome/browser/ui/actions/chrome_action_id.h"
 +#include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
 +#include "chrome/browser/ui/side_panel/side_panel_entry.h"
++#include "chrome/browser/ui/side_panel/side_panel_entry_observer.h"
++#include "chrome/browser/ui/side_panel/side_panel_entry_scope.h"
 +#include "chrome/browser/ui/side_panel/side_panel_enums.h"
 +#include "chrome/browser/ui/side_panel/side_panel_registry.h"
 +#include "chrome/browser/ui/side_panel/side_panel_ui.h"
++#include "chrome/browser/ui/views/frame/browser_view.h"
++#include "chrome/browser/ui/views/side_panel/side_panel.h"
++#include "chrome/browser/ui/views/toolbar/pinned_toolbar_actions.h"
 +#include "chrome/browser/ui/webui/goatai_chat/goatai_chat_ui.h"
 +#include "chrome/browser/ui/webui/webui_embedding_context.h"
++#include "chrome/common/pref_names.h"
++#include "chrome/common/webui_url_constants.h"
++#include "components/prefs/pref_service.h"
++#include "components/vector_icons/vector_icons.h"
 +#include "extensions/browser/extension_registry.h"
 +#include "extensions/common/extension.h"
-+#include "chrome/common/webui_url_constants.h"
-+#include "url/gurl.h"
++#include "third_party/skia/include/core/SkColor.h"
++#include "ui/actions/actions.h"
++#include "ui/base/class_property.h"
++#include "ui/base/metadata/metadata_header_macros.h"
++#include "ui/base/metadata/metadata_impl_macros.h"
++#include "ui/base/models/image_model.h"
++#include "ui/gfx/font.h"
++#include "ui/gfx/geometry/insets.h"
++#include "ui/views/background.h"
++#include "ui/views/controls/button/image_button.h"
++#include "ui/views/controls/image_view.h"
++#include "ui/views/controls/label.h"
 +#include "ui/views/controls/webview/webview.h"
++#include "ui/views/layout/box_layout.h"
++#include "ui/views/view.h"
++#include "ui/views/view_tracker.h"
++#include "url/gurl.h"
++
++class GoataiDockController;
++
++DEFINE_UI_CLASS_PROPERTY_TYPE(GoataiDockController*)
 +
 +namespace {
++
++// Largura do conteúdo do painel Android (tela de celular em pé).
++constexpr int kAndroidPaneWidth = 400;
++constexpr int kDockSeparatorWidth = 1;
++constexpr int kPaneHeaderHeight = 26;
++constexpr SkColor kGoataiNavy = SkColorSetRGB(0x0A, 0x04, 0x20);
++constexpr SkColor kGoataiCyan = SkColorSetRGB(0x05, 0xD9, 0xE8);
++constexpr SkColor kGoataiMagenta = SkColorSetRGB(0xFF, 0x2A, 0x6D);
++
++constexpr char kChatExtensionName[] = "Goatai IA";
++constexpr char kAndroidExtensionName[] = "Goatai Android";
++
++const extensions::Extension* FindExtensionByName(Profile* profile,
++                                                 std::string_view name) {
++  if (auto* registry = extensions::ExtensionRegistry::Get(profile)) {
++    for (const auto& extension : registry->enabled_extensions()) {
++      if (extension->name() == name) {
++        return extension.get();
++      }
++    }
++  }
++  return nullptr;
++}
 +
 +GURL GoataiChatURL(Profile* profile) {
 +  // Se a extensão Goatai IA estiver instalada, usa a página dela (APIs de
 +  // extensão: storage.session, scripting, tabs). Senão, cai no WebUI nativo.
-+  if (auto* registry = extensions::ExtensionRegistry::Get(profile)) {
-+    for (const auto& extension : registry->enabled_extensions()) {
-+      if (extension->name() == "Goatai IA") {
-+        GURL url = extension->url().Resolve("panel.html");
-+        if (url.is_valid()) {
-+          return url;
-+        }
-+      }
++  if (const auto* extension = FindExtensionByName(profile, kChatExtensionName)) {
++    GURL url = extension->url().Resolve("panel.html");
++    if (url.is_valid()) {
++      return url;
 +    }
 +  }
 +  return GURL(chrome::kChromeUIGoataiChatURL);
 +}
 +
-+std::unique_ptr<views::View> CreateGoataiChatView(Profile* profile,
-+                                                 SidePanelEntryScope& scope) {
-+  auto web_view = std::make_unique<views::WebView>(profile);
-+  web_view->LoadInitialURL(GoataiChatURL(profile));
-+  if (web_view->web_contents()) {
-+    // Permite ao backend descobrir a janela que hospeda o painel.
-+    webui::SetBrowserWindowInterface(web_view->web_contents(),
-+                                     &scope.GetBrowserWindowInterface());
++// Sobe a ponte local (scrcpy/adb) que vem dentro da extensão. Se já houver
++// uma rodando, a nova sai na hora (porta ocupada). A ponte termina quando o
++// navegador (processo pai) termina.
++void LaunchAndroidBridge(const base::FilePath& extension_path) {
++  base::ThreadPool::PostTask(
++      FROM_HERE, {base::MayBlock(), base::TaskPriority::USER_VISIBLE},
++      base::BindOnce(
++          [](base::FilePath script) {
++            if (!base::PathExists(script)) {
++              return;
++            }
++            std::vector<std::string> argv = {"/usr/bin/env", "python3",
++                                             script.value(), "--watch-parent"};
++            base::LaunchOptions options;
++            options.new_process_group = true;
++            base::Process process = base::LaunchProcess(argv, options);
++            if (process.IsValid()) {
++              base::EnsureProcessGetsReaped(std::move(process));
++            }
++          },
++          extension_path.AppendASCII("bridge").AppendASCII(
++              "goatai_android_bridge.py")));
++}
++
++std::unique_ptr<views::View> CreateMessageView(const std::u16string& text) {
++  auto label = std::make_unique<views::Label>(text);
++  label->SetMultiLine(true);
++  label->SetEnabledColor(kGoataiCyan);
++  label->SetBorder(nullptr);
++  label->SetBackground(views::CreateSolidBackground(kGoataiNavy));
++  label->SetHorizontalAlignment(gfx::ALIGN_CENTER);
++  return label;
++}
++
++// Um painel do dock: cabeçalho (ícone, título, fechar) + conteúdo.
++class GoataiDockPaneView : public views::View {
++  METADATA_HEADER(GoataiDockPaneView, views::View)
++
++ public:
++  GoataiDockPaneView(const std::u16string& title,
++                     const gfx::VectorIcon& icon,
++                     base::RepeatingClosure on_close) {
++    auto* layout = SetLayoutManager(std::make_unique<views::BoxLayout>(
++        views::BoxLayout::Orientation::kVertical));
++    layout->set_cross_axis_alignment(
++        views::BoxLayout::CrossAxisAlignment::kStretch);
++
++    auto* header = AddChildView(std::make_unique<views::View>());
++    header->SetBackground(views::CreateSolidBackground(kGoataiNavy));
++    header->SetPreferredSize(gfx::Size(0, kPaneHeaderHeight));
++    auto* header_layout =
++        header->SetLayoutManager(std::make_unique<views::BoxLayout>(
++            views::BoxLayout::Orientation::kHorizontal,
++            gfx::Insets::TLBR(0, 8, 0, 4), 6));
++    header_layout->set_cross_axis_alignment(
++        views::BoxLayout::CrossAxisAlignment::kCenter);
++
++    auto* image = header->AddChildView(std::make_unique<views::ImageView>());
++    image->SetImage(ui::ImageModel::FromVectorIcon(icon, kGoataiCyan, 14));
++
++    auto* label = header->AddChildView(std::make_unique<views::Label>(title));
++    label->SetEnabledColor(kGoataiCyan);
++    label->SetHorizontalAlignment(gfx::ALIGN_LEFT);
++    label->SetFontList(label->font_list().DeriveWithWeight(
++        gfx::Font::Weight::SEMIBOLD));
++    header_layout->SetFlexForView(label, 1);
++
++    auto* close = header->AddChildView(
++        std::make_unique<views::ImageButton>(std::move(on_close)));
++    close->SetImageModel(
++        views::Button::STATE_NORMAL,
++        ui::ImageModel::FromVectorIcon(vector_icons::kCloseIcon,
++                                       kGoataiMagenta, 14));
++    close->SetImageHorizontalAlignment(views::ImageButton::ALIGN_CENTER);
++    close->SetImageVerticalAlignment(views::ImageButton::ALIGN_MIDDLE);
++    close->SetPreferredSize(gfx::Size(22, 22));
++    close->SetTooltipText(u"Fechar " + title);
++    close->GetViewAccessibility().SetName(u"Fechar " + title);
++
++    content_holder_ = AddChildView(std::make_unique<views::View>());
++    content_holder_->SetUseDefaultFillLayout(true);
++    layout->SetFlexForView(content_holder_, 1);
 +  }
-+  return web_view;
++
++  views::View* content() {
++    return content_holder_->children().empty()
++               ? nullptr
++               : content_holder_->children().front().get();
++  }
++
++  void SetContent(std::unique_ptr<views::View> view) {
++    content_holder_->RemoveAllChildViews();
++    content_holder_->AddChildView(std::move(view));
++  }
++
++  void ClearContent() { content_holder_->RemoveAllChildViews(); }
++
++ private:
++  raw_ptr<views::View> content_holder_ = nullptr;
++};
++
++BEGIN_METADATA(GoataiDockPaneView)
++END_METADATA
++
++}  // namespace
++
++// Estado do dock por janela. É dono dele a própria SidePanelEntry (via
++// propriedade), que vive enquanto a janela existir.
++class GoataiDockController : public SidePanelEntryObserver {
++ public:
++  GoataiDockController(BrowserWindowInterface* browser, Profile* profile)
++      : browser_(browser), profile_(profile) {}
++  GoataiDockController(const GoataiDockController&) = delete;
++  GoataiDockController& operator=(const GoataiDockController&) = delete;
++  ~GoataiDockController() override = default;
++
++  static GoataiDockController* From(BrowserWindowInterface* browser);
++
++  bool is_open(GoataiDockPane pane) const {
++    return pane == GoataiDockPane::kChat ? chat_open_ : android_open_;
++  }
++
++  void Toggle(GoataiDockPane pane) {
++    // A ação da toolbar WebUI pode disparar duas vezes (press/release).
++    base::TimeTicks& last = last_toggle_.at(static_cast<size_t>(pane));
++    const base::TimeTicks now = base::TimeTicks::Now();
++    if (!last.is_null() && now - last < base::Milliseconds(500)) {
++      return;
++    }
++    last = now;
++    SetPaneOpen(pane, !(IsShowing() && is_open(pane)));
++  }
++
++  void SetPaneOpen(GoataiDockPane pane, bool open) {
++    SidePanelUI* ui = SidePanelUI::From(browser_);
++    if (!ui) {
++      return;
++    }
++    EnsureSubscribed();
++    if (!IsShowing()) {
++      if (!open) {
++        return;
++      }
++      // Ao abrir o dock, mostra só o painel pedido.
++      chat_open_ = pane == GoataiDockPane::kChat;
++      android_open_ = pane == GoataiDockPane::kAndroid;
++      ui->Show(SidePanelEntryKey(SidePanelEntryId::kGoataiChat),
++               SidePanelOpenTrigger::kToolbarButton);
++      return;
++    }
++    RememberChatWidth();
++    if (pane == GoataiDockPane::kChat) {
++      chat_open_ = open;
++    } else {
++      android_open_ = open;
++    }
++    if (!chat_open_ && !android_open_) {
++      ui->Close();
++      return;
++    }
++    SyncView();
++    ApplyWidth();
++    UpdateToolbarState(true);
++  }
++
++  std::unique_ptr<views::View> CreateView(SidePanelEntryScope& scope);
++
++  void SyncView();
++
++  // SidePanelEntryObserver:
++  void OnEntryWillHide(SidePanelEntry* entry,
++                       SidePanelEntryHideReason reason) override {
++    RememberChatWidth();
++    // Grava a largura só da IA: ao reabrir, o side panel parte dela e o dock
++    // soma o Android se for o caso.
++    if (chat_panel_width_ > 0) {
++      if (SidePanel* side_panel = GetSidePanel()) {
++        side_panel->UpdateSidePanelWidthPref(
++            SidePanelEntryIdToString(SidePanelEntryId::kGoataiChat),
++            chat_panel_width_);
++      }
++    }
++  }
++
++  void OnEntryHidden(SidePanelEntry* entry) override {
++    UpdateToolbarState(false);
++  }
++
++ private:
++  bool IsShowing() const {
++    SidePanelUI* ui = SidePanelUI::From(browser_);
++    return ui && ui->IsSidePanelEntryShowing(
++                     SidePanelEntryKey(SidePanelEntryId::kGoataiChat));
++  }
++
++  SidePanel* GetSidePanel() const {
++    BrowserView* browser_view = BrowserView::GetBrowserViewForBrowser(browser_);
++    return browser_view ? browser_view->side_panel() : nullptr;
++  }
++
++  int BorderWidth() const {
++    SidePanel* side_panel = GetSidePanel();
++    return side_panel ? side_panel->GetMinimumSize().width() -
++                            SidePanelEntry::kSidePanelDefaultContentWidth
++                      : 0;
++  }
++
++  void EnsureSubscribed() {
++    if (shown_subscription_) {
++      return;
++    }
++    if (SidePanelUI* ui = SidePanelUI::From(browser_)) {
++      shown_subscription_ = ui->RegisterSidePanelShown(base::BindRepeating(
++          &GoataiDockController::OnSidePanelShown, base::Unretained(this)));
++    }
++  }
++
++  // Chamado depois que o side panel aplicou a largura salva da entrada.
++  void OnSidePanelShown() {
++    if (!IsShowing()) {
++      return;
++    }
++    SidePanel* side_panel = GetSidePanel();
++    if (side_panel && chat_open_) {
++      chat_panel_width_ = side_panel->GetPreferredSize().width();
++    }
++    SyncView();
++    ApplyWidth();
++    UpdateToolbarState(true);
++  }
++
++  // Deduz a largura da IA a partir da largura atual (o usuário pode ter
++  // redimensionado o side panel).
++  void RememberChatWidth() {
++    SidePanel* side_panel = GetSidePanel();
++    if (!side_panel || !chat_open_ || !IsShowing()) {
++      return;
++    }
++    int width = side_panel->GetPreferredSize().width();
++    if (android_open_) {
++      width -= kAndroidPaneWidth + kDockSeparatorWidth;
++    }
++    chat_panel_width_ = std::max(width, side_panel->GetMinimumSize().width());
++  }
++
++  void ApplyWidth() {
++    SidePanel* side_panel = GetSidePanel();
++    if (!side_panel) {
++      return;
++    }
++    if (chat_panel_width_ <= 0) {
++      chat_panel_width_ =
++          profile_->GetPrefs()
++              ->GetDict(prefs::kSidePanelIdToWidth)
++              .FindInt(SidePanelEntryIdToString(SidePanelEntryId::kGoataiChat))
++              .value_or(0);
++    }
++    const int chat_width =
++        std::max(chat_panel_width_, side_panel->GetMinimumSize().width());
++    int width = 0;
++    if (chat_open_ && android_open_) {
++      width = chat_width + kDockSeparatorWidth + kAndroidPaneWidth;
++    } else if (chat_open_) {
++      width = chat_width;
++    } else {
++      width = std::max(kAndroidPaneWidth + BorderWidth(),
++                       side_panel->GetMinimumSize().width());
++    }
++    side_panel->SetPanelWidth(width);
++  }
++
++  void UpdateToolbarState(bool showing) {
++    BrowserView* browser_view = BrowserView::GetBrowserViewForBrowser(browser_);
++    if (!browser_view) {
++      return;
++    }
++    if (PinnedToolbarActions* pinned = browser_view->GetPinnedToolbarActions()) {
++      pinned->UpdateActionState(kActionSidePanelShowGoataiChat,
++                                showing && chat_open_);
++      pinned->UpdateActionState(GoataiAndroidActionId(),
++                                showing && android_open_);
++    }
++  }
++
++  const raw_ptr<BrowserWindowInterface> browser_;
++  const raw_ptr<Profile> profile_;
++  bool chat_open_ = true;
++  bool android_open_ = false;
++  // Largura do side panel (com bordas) quando só a IA está aberta.
++  int chat_panel_width_ = 0;
++  std::array<base::TimeTicks, 2> last_toggle_;
++  views::ViewTracker view_;
++  base::CallbackListSubscription shown_subscription_;
++};
++
++DEFINE_OWNED_UI_CLASS_PROPERTY_KEY(GoataiDockController,
++                                   kGoataiDockControllerKey)
++
++namespace {
++
++// Conteúdo da entrada: IA | separador | Android.
++class GoataiDockView : public views::View {
++  METADATA_HEADER(GoataiDockView, views::View)
++
++ public:
++  GoataiDockView(GoataiDockController* controller,
++                 Profile* profile,
++                 BrowserWindowInterface* browser)
++      : profile_(profile), browser_(browser) {
++    layout_ = SetLayoutManager(std::make_unique<views::BoxLayout>(
++        views::BoxLayout::Orientation::kHorizontal));
++    layout_->set_cross_axis_alignment(
++        views::BoxLayout::CrossAxisAlignment::kStretch);
++
++    chat_ = AddChildView(std::make_unique<GoataiDockPaneView>(
++        u"Goatai IA", vector_icons::kChatSparkIcon,
++        base::BindRepeating(&GoataiDockView::ClosePane, base::Unretained(this),
++                            GoataiDockPane::kChat)));
++    separator_ = AddChildView(std::make_unique<views::View>());
++    separator_->SetBackground(views::CreateSolidBackground(
++        SkColorSetA(kGoataiCyan, 0x80)));
++    separator_->SetPreferredSize(gfx::Size(kDockSeparatorWidth, 0));
++    android_ = AddChildView(std::make_unique<GoataiDockPaneView>(
++        u"Android", kSmartphoneRefreshOldIcon,
++        base::BindRepeating(&GoataiDockView::ClosePane, base::Unretained(this),
++                            GoataiDockPane::kAndroid)));
++    android_->SetPreferredSize(gfx::Size(kAndroidPaneWidth, 0));
++  }
++
++  void Sync(bool chat_open, bool android_open) {
++    if (chat_open && !chat_->content()) {
++      auto web_view = std::make_unique<views::WebView>(profile_);
++      web_view->LoadInitialURL(GoataiChatURL(profile_));
++      if (web_view->web_contents()) {
++        // Permite ao backend descobrir a janela que hospeda o painel.
++        webui::SetBrowserWindowInterface(web_view->web_contents(), browser_);
++      }
++      chat_->SetContent(std::move(web_view));
++    }
++    // O Android só existe enquanto visível (encerra o vídeo ao fechar).
++    if (android_open && !android_->content()) {
++      if (const auto* extension =
++              FindExtensionByName(profile_, kAndroidExtensionName)) {
++        LaunchAndroidBridge(extension->path());
++        auto web_view = std::make_unique<views::WebView>(profile_);
++        web_view->LoadInitialURL(extension->url().Resolve("panel.html"));
++        android_->SetContent(std::move(web_view));
++      } else {
++        android_->SetContent(CreateMessageView(
++            u"Extensão \"Goatai Android\" não encontrada.\n"
++            u"Inicie o Goatai com --load-extension=.../goatai_android."));
++      }
++    } else if (!android_open && android_->content()) {
++      android_->ClearContent();
++    }
++    chat_->SetVisible(chat_open);
++    android_->SetVisible(android_open);
++    separator_->SetVisible(chat_open && android_open);
++    layout_->SetFlexForView(chat_, 1);
++    layout_->SetFlexForView(android_, chat_open ? 0 : 1);
++    InvalidateLayout();
++  }
++
++ private:
++  void ClosePane(GoataiDockPane pane) {
++    if (auto* controller = GoataiDockController::From(browser_)) {
++      controller->SetPaneOpen(pane, false);
++    }
++  }
++
++  const raw_ptr<Profile> profile_;
++  const raw_ptr<BrowserWindowInterface> browser_;
++  raw_ptr<views::BoxLayout> layout_ = nullptr;
++  raw_ptr<GoataiDockPaneView> chat_ = nullptr;
++  raw_ptr<views::View> separator_ = nullptr;
++  raw_ptr<GoataiDockPaneView> android_ = nullptr;
++};
++
++BEGIN_METADATA(GoataiDockView)
++END_METADATA
++
++SidePanelEntry* GetDockEntry(BrowserWindowInterface* browser) {
++  SidePanelRegistry* registry = SidePanelRegistry::From(browser);
++  return registry ? registry->GetEntryForKey(
++                        SidePanelEntryKey(SidePanelEntryId::kGoataiChat))
++                  : nullptr;
 +}
 +
 +}  // namespace
++
++// static
++GoataiDockController* GoataiDockController::From(
++    BrowserWindowInterface* browser) {
++  SidePanelEntry* entry = GetDockEntry(browser);
++  return entry ? entry->GetProperty(kGoataiDockControllerKey) : nullptr;
++}
++
++std::unique_ptr<views::View> GoataiDockController::CreateView(
++    SidePanelEntryScope& scope) {
++  auto view = std::make_unique<GoataiDockView>(
++      this, profile_, &scope.GetBrowserWindowInterface());
++  view_.SetView(view.get());
++  view->Sync(chat_open_, android_open_);
++  return view;
++}
++
++void GoataiDockController::SyncView() {
++  if (auto* view = static_cast<GoataiDockView*>(view_.view())) {
++    view->Sync(chat_open_, android_open_);
++  }
++}
++
++actions::ActionId GoataiAndroidActionId() {
++  // ID criado em tempo de execução (como as ações de extensões), para não
++  // mexer no enum de chrome_action_id.h (recompilaria quase todo o browser).
++  static const actions::ActionId id =
++      actions::ActionIdMap::CreateActionId("kActionSidePanelShowGoataiAndroid")
++          .first;
++  return id;
++}
 +
 +void RegisterGoataiChatSidePanel(BrowserWindowInterface* browser,
 +                                 Profile* profile) {
@@ -19941,42 +20437,77 @@ index 0000000000..3966db97a5
 +  if (registry->GetEntryForKey(key)) {
 +    return;
 +  }
-+  registry->Register(std::make_unique<SidePanelEntry>(
-+      key, base::BindRepeating(&CreateGoataiChatView, profile),
-+      base::NullCallback()));
++  auto controller = std::make_unique<GoataiDockController>(browser, profile);
++  GoataiDockController* controller_ptr = controller.get();
++  auto entry = std::make_unique<SidePanelEntry>(
++      key,
++      base::BindRepeating(&GoataiDockController::CreateView,
++                          base::Unretained(controller_ptr)),
++      base::NullCallback());
++  // Cada painel do dock tem o próprio cabeçalho (título + fechar).
++  entry->set_should_show_header(false);
++  // Os botões da toolbar são destacados pelo dock (IA e Android à parte).
++  entry->set_should_show_ephemerally_in_toolbar(false);
++  entry->AddObserver(controller_ptr);
++  entry->SetProperty(kGoataiDockControllerKey, std::move(controller));
++  registry->Register(std::move(entry));
 +}
 +
-+void ToggleGoataiChatSidePanel(BrowserWindowInterface* browser,
-+                               Profile* profile) {
++void ToggleGoataiDockPane(BrowserWindowInterface* browser,
++                          Profile* profile,
++                          GoataiDockPane pane) {
 +  if (!browser || !profile) {
 +    return;
 +  }
 +  RegisterGoataiChatSidePanel(browser, profile);
-+  if (SidePanelUI* side_panel = SidePanelUI::From(browser)) {
-+    side_panel->Toggle(SidePanelEntryKey(SidePanelEntry::Id::kGoataiChat),
-+                       SidePanelOpenTrigger::kToolbarButton);
++  if (auto* controller = GoataiDockController::From(browser)) {
++    controller->Toggle(pane);
 +  }
++}
++
++void ToggleGoataiChatSidePanel(BrowserWindowInterface* browser,
++                               Profile* profile) {
++  ToggleGoataiDockPane(browser, profile, GoataiDockPane::kChat);
 +}
 diff --git a/chrome/browser/ui/views/side_panel/goatai_chat/goatai_chat_side_panel_web_view.h b/chrome/browser/ui/views/side_panel/goatai_chat/goatai_chat_side_panel_web_view.h
 new file mode 100644
-index 0000000000..2acfdf2c21
+index 0000000000..ac26f72457
 --- /dev/null
 +++ b/chrome/browser/ui/views/side_panel/goatai_chat/goatai_chat_side_panel_web_view.h
-@@ -0,0 +1,18 @@
+@@ -0,0 +1,37 @@
 +// Copyright 2026 Goatai. All rights reserved.
 +// Use of this source code is governed by a BSD-style license.
 +
 +#ifndef CHROME_BROWSER_UI_VIEWS_SIDE_PANEL_GOATAI_CHAT_GOATAI_CHAT_SIDE_PANEL_WEB_VIEW_H_
 +#define CHROME_BROWSER_UI_VIEWS_SIDE_PANEL_GOATAI_CHAT_GOATAI_CHAT_SIDE_PANEL_WEB_VIEW_H_
 +
++#include "ui/actions/action_id.h"
++
 +class BrowserWindowInterface;
 +class Profile;
 +
-+// Registra o painel lateral direito do Goatai IA (idempotente).
++// Painéis do "dock" Goatai no side panel direito. A entrada kGoataiChat
++// hospeda os dois lado a lado: IA à esquerda e Android à direita. Cada botão
++// da toolbar liga/desliga o seu painel; com os dois fechados o side panel
++// fecha.
++enum class GoataiDockPane {
++  kChat = 0,
++  kAndroid = 1,
++};
++
++// Ação da toolbar do painel Android (ID dinâmico, estável na sessão).
++actions::ActionId GoataiAndroidActionId();
++
++// Registra a entrada do dock no side panel (idempotente).
 +void RegisterGoataiChatSidePanel(BrowserWindowInterface* browser,
 +                                 Profile* profile);
 +
-+// Registra (se necessário) e alterna o painel lateral direito do Goatai IA.
++// Liga/desliga um painel do dock (registra a entrada se necessário).
++void ToggleGoataiDockPane(BrowserWindowInterface* browser,
++                          Profile* profile,
++                          GoataiDockPane pane);
++
++// Compatibilidade: alterna o painel da IA.
 +void ToggleGoataiChatSidePanel(BrowserWindowInterface* browser,
 +                               Profile* profile);
 +
@@ -20206,7 +20737,7 @@ index 2574e3a457..4469ca0ebf 100644
  
  void VerticalTabStripTopContainer::VisibilityChanged(views::View* starting_from,
 diff --git a/chrome/browser/ui/views/toolbar/toolbar_view.cc b/chrome/browser/ui/views/toolbar/toolbar_view.cc
-index 6c8c3d3fb1..8cda4d2d70 100644
+index 6c8c3d3fb1..7044da4617 100644
 --- a/chrome/browser/ui/views/toolbar/toolbar_view.cc
 +++ b/chrome/browser/ui/views/toolbar/toolbar_view.cc
 @@ -52,6 +52,7 @@
@@ -20225,22 +20756,40 @@ index 6c8c3d3fb1..8cda4d2d70 100644
  #include "chrome/browser/ui/views/side_panel/side_panel.h"
  #include "chrome/browser/ui/views/tabs/glic/glic_and_actor_buttons_container.h"
  #include "chrome/browser/ui/views/tabs/tab_strip.h"
-@@ -602,6 +604,21 @@ void ToolbarView::Init() {
+@@ -602,6 +604,39 @@ void ToolbarView::Init() {
      UpdateGlicButtonVisibility();
    }
  
-+  // Switch de desenvolvimento/teste: abre o painel no startup.
-+  if (base::CommandLine::ForCurrentProcess()->HasSwitch("goatai-open-chat")) {
++  // Switches de desenvolvimento/teste: abrem os painéis do dock no startup.
++  const auto* goatai_cmd = base::CommandLine::ForCurrentProcess();
++  const bool goatai_open_chat = goatai_cmd->HasSwitch("goatai-open-chat");
++  const bool goatai_open_android = goatai_cmd->HasSwitch("goatai-open-android");
++  if (goatai_open_chat || goatai_open_android) {
 +    base::SingleThreadTaskRunner::GetCurrentDefault()->PostDelayedTask(
 +        FROM_HERE,
 +        base::BindOnce(
-+            [](ToolbarView* view) {
-+              if (view->browser_view_ && view->browser_) {
-+                ToggleGoataiChatSidePanel(view->browser_view_->browser(),
-+                                          view->browser_->GetProfile());
++            [](ToolbarView* view, bool chat, bool android) {
++              if (!view->browser_view_ || !view->browser_) {
++                return;
++              }
++              BrowserWindowInterface* bwi = view->browser_view_->browser();
++              Profile* profile = view->browser_->GetProfile();
++              if (chat) {
++                ToggleGoataiDockPane(bwi, profile, GoataiDockPane::kChat);
++              }
++              if (android) {
++                // Depois que o dock abriu (a ação tem debounce por painel).
++                base::SingleThreadTaskRunner::GetCurrentDefault()
++                    ->PostDelayedTask(
++                        FROM_HERE,
++                        base::BindOnce(&ToggleGoataiDockPane,
++                                       base::Unretained(bwi),
++                                       base::Unretained(profile),
++                                       GoataiDockPane::kAndroid),
++                        base::Milliseconds(chat ? 1500 : 0));
 +              }
 +            },
-+            base::Unretained(this)),
++            base::Unretained(this), goatai_open_chat, goatai_open_android),
 +        base::Seconds(1));
 +  }
 +

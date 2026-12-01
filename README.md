@@ -1,6 +1,6 @@
 # GoatAI Browser
 
-**Versão atual: v0.6.6** — Chromium 160.0.8187.0
+**Versão atual: v0.7.0** — Chromium 160.0.8187.0
 
 Navegador baseado no Chromium (upstream, sem histórico), com branding Goatai,
 tema retrô vaporwave (cantos retos, bordas neon), abas verticais e
@@ -8,8 +8,26 @@ folders de pins com perfis de cor.
 
 ## Versão
 
-- `VERSION` / tag git `v0.6.6`
+- `VERSION` / tag git `v0.7.0`
 - Commit de referência: o commit imediatamente anterior à tag
+
+### v0.7.0
+
+- **Goatai Android**: nova extensão padrão (`extensions/goatai_android`) com
+  painel nativo que mostra um emulador do Android Studio (ou aparelho via adb)
+  dentro do navegador. Vídeo pelo **scrcpy-server 5.0.1 (H.264)** decodificado
+  com **WebCodecs**; toque, rolagem, teclado (acentos via colar) e botões
+  Voltar/Início/Recentes/volume/girar/energia. Liga e desliga AVDs sem janela.
+- **Dock lateral**: IA e Android ficam **lado a lado** no side panel direito;
+  cada botão da toolbar liga/desliga o seu painel, cada painel tem cabeçalho
+  com fechar, e a largura da IA é preservada.
+- **Ponte local** (`bridge/goatai_android_bridge.py`, só stdlib) iniciada
+  pelo navegador ao abrir o painel; escuta em `127.0.0.1:27190`, só aceita a
+  origem da extensão e encerra junto com o navegador (desliga o emulador que
+  ela ligou).
+- **Goatai IA 0.4.0**: ferramentas `android_*` (UI com refs, toque, digitar,
+  swipe, teclas, apps, URL, shell, APK, screenshot) e skill `android`. Dump
+  de UI próprio (`GoataiUiDump`) que funciona em telas com animação contínua.
 
 ### v0.6.6
 

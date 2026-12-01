@@ -1,0 +1,21 @@
+{
+  "manifest_version": 3,
+  "name": "Goatai Android",
+  "version": "0.1.0",
+  "description": "Emulador/dispositivo Android dentro do Goatai (scrcpy + WebCodecs), controlável pela Goatai IA.",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAu8biQMY81xrqShPVJAjTYvtwmF817eMFPdYWAgeQ8gHH2sPqZfne2rRWgqbbqnGO/FMbgfC9YIrYjcp5DFWAROvqxBAqLcVpA/2Fh+0KjcS1k2yQlVhYJ0Y/NsAi1OA8G25w41bzZGjSZxlMZGnDcdq+Xv0BPICq7N0PRaPX4/W0U98bDB+hORf1eZzijeFlQvvgK+XqK9Nmy0p1C+en6H6LlCWzOtMq0Y9zsnXBVkQafQ9li+xMAXekkRnIZ0QLzSWSe5PZC/5gHbQlbSLDjAiw9X6Iq36FTBcyHi6Gc5VFuguxWT77SpakOgRETHmaBfIX3WPSu54D4EYpORiRIwIDAQAB",
+  "background": {
+    "service_worker": "background.js"
+  },
+  "permissions": [
+    "management",
+    "clipboardRead",
+    "clipboardWrite"
+  ],
+  "icons": {
+    "16": "icons/icon16.png",
+    "32": "icons/icon32.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  }
+}
