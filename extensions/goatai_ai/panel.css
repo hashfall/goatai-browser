@@ -109,7 +109,8 @@ header .actions {
   gap: 4px;
 }
 
-#settings[hidden] {
+#settings[hidden],
+.field[hidden] {
   display: none;
 }
 

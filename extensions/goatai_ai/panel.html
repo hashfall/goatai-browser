@@ -23,12 +23,19 @@
         <option value="gemini">Gemini (Google)</option>
         <option value="deepseek">DeepSeek</option>
         <option value="claude">Claude (Anthropic)</option>
+        <option value="cloudflare">Cloudflare Workers AI (grátis)</option>
       </select>
     </label>
 
     <label class="field">
       <span>Modelo</span>
       <input id="model" type="text" spellcheck="false" autocomplete="off">
+    </label>
+
+    <label class="field" id="cfAccountField" hidden>
+      <span>Account ID da Cloudflare (ou URL do seu Worker)</span>
+      <input id="cfAccount" type="text" spellcheck="false" autocomplete="off"
+             placeholder="32 caracteres hex, ou https://…/chat/completions">
     </label>
 
     <label class="field">
@@ -51,6 +58,11 @@
     <label class="check">
       <input type="checkbox" id="cdp">
       <span>Cliques e teclado reais (DevTools). Mais compatível com redes sociais.</span>
+    </label>
+
+    <label class="check">
+      <input type="checkbox" id="agentSecrets">
+      <span>Permitir digitar senhas que eu escrever no chat ou no AGENTS.md (só no site citado junto)</span>
     </label>
 
     <label class="field">

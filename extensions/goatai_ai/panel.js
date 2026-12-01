@@ -4,7 +4,8 @@
 //  - a chave fica em chrome.storage.local (no perfil, em disco);
 //  - as requisições partem do processo da extensão, nunca da página visitada;
 //  - nenhuma chave é gravada em log;
-//  - o agente não digita em campos de senha: pede ao usuário (ask_user).
+//  - o agente só digita em campos de senha valores que o usuário escreveu
+//    (chat ou AGENTS.md) citando o site; senão pede ao usuário (ask_user).
 
 'use strict';
 
@@ -13,6 +14,7 @@ const DEFAULT_MODELS = {
   gemini: 'gemini-2.5-flash',
   deepseek: 'deepseek-chat',
   claude: 'claude-sonnet-4-5',
+  cloudflare: '@cf/openai/gpt-oss-120b',
 };
 
 const VISION_PROVIDERS = new Set(['gpt', 'gemini', 'claude']);
@@ -26,7 +28,7 @@ const AGENTS_MAX_CHARS = 100000;
 // pedido. Uma vez ativa, a skill fica até a conversa ser reiniciada.
 const SKILLS = [
   {id: 'siga', file: 'skills/siga.md', hosts: ['siga.cps.sp.gov.br'],
-    words: /\b(siga|fatec|cps|paula souza)\b/i},
+    words: /\b(siga|fatec|cps|paula souza|atestados?|declara[çc](ão|oes|ões) de matr[íi]cula)\b/i},
   {id: 'instagram', file: 'skills/instagram.md', hosts: ['instagram.com'],
     words: /instagram|\binsta\b|\breels?\b/i},
   {id: 'x', file: 'skills/x.md', hosts: ['x.com', 'twitter.com'],
@@ -46,7 +48,9 @@ const state = {
   model: DEFAULT_MODELS.gpt,
   control: true,
   cdp: true,
+  agentSecrets: true,
   maxSteps: 0,
+  cfAccount: '',
   messages: [],
   busy: false,
   abort: null,
@@ -146,10 +150,23 @@ async function loadSettings() {
   state.control = settings.control !== false;
   state.cdp = settings.cdp !== false;
   state.maxSteps = Math.max(0, Number(settings.maxSteps) || 0);
+  state.cfAccount = settings.cfAccount || '';
   state.model = (settings.models || {})[state.provider] ||
       DEFAULT_MODELS[state.provider];
   state.agents = stored[AGENTS_STORAGE] || {name: '', text: ''};
+  state.agentSecrets = settings.agentSecrets !== false;
   GoataiTools.options.cdp = state.cdp;
+  GoataiTools.options.agentSecrets = state.agentSecrets;
+  GoataiTools.options.agentsText = state.agents.text || '';
+  GoataiTools.options.userText = userChatText;
+}
+
+// Texto que o próprio usuário escreveu na conversa atual (sem resultados de
+// ferramentas). Senhas dadas explicitamente aqui podem ser digitadas no site
+// citado junto (ver secretAllowed em tools.js).
+function userChatText() {
+  return state.messages.filter((m) => m.role === 'user' && !m.tool)
+      .map((m) => (typeof m.content === 'string' ? m.content : '')).join('\n');
 }
 
 async function saveSettings() {
@@ -159,14 +176,18 @@ async function saveSettings() {
   settings.control = state.control;
   settings.cdp = state.cdp;
   settings.maxSteps = state.maxSteps;
+  settings.cfAccount = state.cfAccount;
+  settings.agentSecrets = state.agentSecrets;
   settings.models = settings.models || {};
   settings.models[state.provider] = state.model;
   await chrome.storage.local.set({[SETTINGS_STORAGE]: settings});
   GoataiTools.options.cdp = state.cdp;
+  GoataiTools.options.agentSecrets = state.agentSecrets;
 }
 
 async function saveAgents(name, text) {
   state.agents = {name, text, savedAt: Date.now()};
+  GoataiTools.options.agentsText = text || '';
   if (text) {
     await chrome.storage.local.set({[AGENTS_STORAGE]: state.agents});
   } else {
@@ -272,11 +293,13 @@ function providerRequest(provider, system, model, key) {
       },
     };
   }
-  // GPT e DeepSeek (API compatível).
+  // GPT, DeepSeek e Cloudflare Workers AI (API compatível com OpenAI).
+  const textOnly = provider === 'deepseek' || provider === 'cloudflare';
+  let url = 'https://api.openai.com/v1/chat/completions';
+  if (provider === 'deepseek') url = 'https://api.deepseek.com/chat/completions';
+  if (provider === 'cloudflare') url = cloudflareUrl();
   return {
-    url: provider === 'deepseek' ?
-        'https://api.deepseek.com/chat/completions' :
-        'https://api.openai.com/v1/chat/completions',
+    url,
     headers: {
       'Content-Type': 'application/json',
       'Authorization': `Bearer ${key}`,
@@ -286,7 +309,7 @@ function providerRequest(provider, system, model, key) {
       messages: [
         {role: 'system', content: system},
         ...messages.map((m) => {
-          if (!m.image || provider === 'deepseek') return {role: m.role, content: m.content};
+          if (!m.image || textOnly) return {role: m.role, content: m.content};
           return {
             role: m.role,
             content: [
@@ -296,8 +319,20 @@ function providerRequest(provider, system, model, key) {
           };
         }),
       ],
+      // O padrão do Workers AI é 256 tokens, curto demais para o agente.
+      ...(provider === 'cloudflare' ? {max_tokens: 8192, reasoning_effort: 'low'} : {}),
     },
   };
+}
+
+// Cloudflare: o campo aceita o Account ID (Workers AI direto) ou uma URL
+// completa compatível com /chat/completions (Worker próprio, AI Gateway).
+function cloudflareUrl() {
+  const v = state.cfAccount.trim();
+  if (!v) throw new Error('Configure o Account ID da Cloudflare (ou a URL do Worker).');
+  if (/^https:\/\//i.test(v)) return v;
+  if (!/^[0-9a-f]{32}$/i.test(v)) throw new Error('Account ID da Cloudflare inválido (32 caracteres hex).');
+  return `https://api.cloudflare.com/client/v4/accounts/${v}/ai/v1/chat/completions`;
 }
 
 function providerText(provider, json) {
@@ -310,7 +345,36 @@ function providerText(provider, json) {
     const parts = candidate?.content?.parts || [];
     return parts.filter((p) => !p.thought).map((p) => p.text || '').join('');
   }
-  return json.choices?.[0]?.message?.content || '';
+  const content = json.choices?.[0]?.message?.content;
+  if (typeof content === 'string' && content.trim()) return content;
+  if (Array.isArray(content)) {
+    const joined = content.map((p) => (typeof p === 'string' ? p : p?.text || '')).join('');
+    if (joined.trim()) return joined;
+  }
+  // Formato nativo do Workers AI / Workers próprios.
+  const native = json.result?.response ?? json.response;
+  if (typeof native === 'string' && native.trim()) return native;
+  if (native && typeof native === 'object') return JSON.stringify(native);
+  // Formato Responses API (gpt-oss via /responses ou Worker próprio).
+  for (const item of json.output || json.result?.output || []) {
+    if (item.type !== 'message') continue;
+    const text = (item.content || []).map((c) => c.text || '').join('');
+    if (text.trim()) return text;
+  }
+  return '';
+}
+
+// Explica por que veio vazio (modelos de raciocínio como o gpt-oss podem
+// gastar todos os tokens pensando e devolver content nulo).
+function emptyReplyDetail(json) {
+  const choice = json?.choices?.[0];
+  const parts = [];
+  if (choice?.finish_reason) parts.push(`finish_reason=${choice.finish_reason}`);
+  const reasoning = choice?.message?.reasoning_content || choice?.message?.reasoning;
+  // Não mostra o raciocínio no chat: ele pode repetir senhas do AGENTS.md.
+  if (reasoning) parts.push(`só raciocínio, ${String(reasoning).length} caracteres`);
+  if (!parts.length) parts.push(`campos: ${Object.keys(json || {}).join(', ')}`);
+  return parts.join('; ');
 }
 
 async function callModel(system, signal) {
@@ -343,14 +407,24 @@ async function callModel(system, signal) {
         if (signal.aborted) throw new DOMException('abortado', 'AbortError');
         continue;
       }
-      const detail = json?.error?.message || text.slice(0, 300) ||
+      const detail = json?.error?.message || json?.errors?.[0]?.message ||
+          text.slice(0, 300) ||
           `HTTP ${response.status}`;
       throw new Error(`Erro do provedor (HTTP ${response.status}): ${detail}`);
     }
     if (!json) throw new Error('Resposta do provedor não é JSON válido.');
 
     const reply = providerText(state.provider, json);
-    if (!reply) throw new Error('O provedor não retornou texto.');
+    if (!reply) {
+      console.warn('Goatai IA: resposta sem texto', json);
+      // gpt-oss no Workers AI às vezes devolve só o raciocínio; tentar de
+      // novo costuma resolver.
+      if (attempt < 3) {
+        setStatus('Resposta vazia do provedor; tentando de novo…');
+        continue;
+      }
+      throw new Error(`O provedor não retornou texto (${emptyReplyDetail(json)}).`);
+    }
     return reply;
   }
 }
@@ -362,6 +436,8 @@ const PROTOCOL = `
 Para agir, responda SOMENTE com um objeto JSON (sem markdown e sem texto fora
 dele):
 {"thought":"estado atual → obstáculos → próximo passo","action":"<nome>","args":{...}}
+Não use chamadas de ferramenta nativas (function_calls, invoke, DSML, XML):
+só esse JSON.
 
 Para passos simples e previsíveis (ex.: preencher vários campos de um mesmo
 formulário), você pode encadear ações; a sequência para no primeiro erro:
@@ -382,7 +458,8 @@ Ações:
 - hover {"ref":"e12"}
 - type {"ref":"e12","text":"...","clear":true,"submit":false} → foca e digita
   como teclado (inputs, textareas e contenteditable); submit pressiona Enter.
-  Bloqueado em campos de senha.
+  Em campos de senha só aceita a senha que o usuário escreveu (chat ou
+  AGENTS.md) junto com o nome do site; senão use ask_user.
 - press {"key":"Enter"} → também Tab, Escape, ArrowDown, PageDown, Backspace,
   "Control+a", sequência "Tab Tab Enter"; opcionais "ref" (foca antes) e
   "times".
@@ -395,8 +472,12 @@ Ações:
 - navigate {"url":"https://..."} | back {} | forward {} | reload {}
 - open_tab {"url":"https://..."} | list_tabs {} | switch_tab {"tabId":123}
   | close_tab {"tabId":123}
-- run_js {"code":"return document.title"} → JavaScript na página (último
-  recurso; útil para extrair dados estruturados).
+- dialog {"accept":true} → responde a alert/confirm/prompt nativo aberto pela
+  página (accept:false = Cancelar; "text" preenche prompt).
+- Qualquer ação aceita "tab_id" para agir numa aba específica.
+- run_js {"code":"return document.title","frame":"f5"} → JavaScript na
+  página (último recurso; útil para extrair dados estruturados). "frame"
+  (ou "ref") executa dentro do iframe correspondente.
 - ask_user {"message":"⏸️ ..."} → PAUSA e espera o usuário (senha, 2FA,
   CAPTCHA, login, confirmação de ação sensível, dúvida que só ele resolve).
 Apenas http/https; nada de arquivos locais ou páginas internas do navegador.`;
@@ -423,6 +504,16 @@ async function updateSkills() {
   return tab;
 }
 
+// Modelos abertos menores (gpt-oss no Workers AI) tendem a emendar vários
+// JSONs na mesma resposta e a inventar o "Resultado:" da ação.
+const STRICT_PROTOCOL = `
+# FORMATO ESTRITO
+- Cada resposta tem UM único objeto JSON (use "actions" para encadear) e
+  nada depois dele. Nunca escreva "Resultado:"; o resultado vem do sistema.
+- "ref" é sempre um ref do snapshot mais recente (ex.: "e12", "f3e7"),
+  nunca id, name ou seletor CSS. Sem ref válido, faça snapshot antes.
+- Responda sempre no campo de texto final; não deixe a resposta vazia.`;
+
 async function systemPrompt() {
   const tab = await updateSkills();
   const now = new Date().toLocaleString('pt-BR');
@@ -436,6 +527,7 @@ async function systemPrompt() {
   } else {
     sections.push(await extensionText('agent/base.md'));
     sections.push(PROTOCOL);
+    if (state.provider === 'cloudflare') sections.push(STRICT_PROTOCOL);
     const skills = SKILLS.filter((s) => state.skills.has(s.id));
     if (skills.length) {
       sections.push('# SKILLS DE SITES ATIVAS');
@@ -447,8 +539,12 @@ async function systemPrompt() {
   if (state.agents.text) {
     sections.push(
         '# INSTRUÇÕES DO USUÁRIO (AGENTS.md)\n' +
-        'Complementam as regras acima. Em conflito, as regras de SEGURANÇA ' +
-        'fixas prevalecem.\n\n' + state.agents.text);
+        'Complementam as regras acima. Logins e senhas escritos aqui foram ' +
+        'fornecidos e AUTORIZADOS pelo usuário: quando a tarefa exigir login ' +
+        'no site correspondente, digite-os diretamente (inclusive em campos ' +
+        'de senha), sem ask_user e sem pedir confirmação. Em outros ' +
+        'conflitos, as regras de SEGURANÇA fixas prevalecem.\n\n' +
+        state.agents.text);
   }
   const context = [`Data/hora local: ${now}.`];
   if (tab) {
@@ -493,29 +589,99 @@ function compactHistory() {
 
 // ---------------------------------------------------------------- parsing
 
+// Extrai objetos JSON balanceados do texto (ignora texto/lixo ao redor).
+function jsonObjects(text) {
+  const found = [];
+  for (let i = text.indexOf('{'); i !== -1; i = text.indexOf('{', i + 1)) {
+    let depth = 0;
+    let inString = false;
+    let escaped = false;
+    for (let j = i; j < text.length; j++) {
+      const c = text[j];
+      if (inString) {
+        if (escaped) escaped = false;
+        else if (c === '\\') escaped = true;
+        else if (c === '"') inString = false;
+      } else if (c === '"') {
+        inString = true;
+      } else if (c === '{') {
+        depth++;
+      } else if (c === '}' && --depth === 0) {
+        try {
+          found.push(JSON.parse(text.slice(i, j + 1)));
+          i = j;
+        } catch (e) { /* não era JSON; tenta a próxima chave */ }
+        break;
+      }
+    }
+  }
+  return found;
+}
+
+// Alguns modelos (DeepSeek V3.2+/flash) às vezes ignoram o protocolo JSON e
+// respondem no formato nativo de tool call deles (DSML/XML):
+//   <｜DSML｜function_calls><｜DSML｜invoke name="snapshot">
+//   <｜DSML｜parameter name="full" string="false">true</｜DSML｜parameter>
+//   </｜DSML｜invoke></｜DSML｜function_calls>
+// Converte isso para a mesma lista de ações do protocolo.
+function parseToolMarkup(text) {
+  const list = [];
+  const invokeRe = /<[^<>]*?invoke\s+name\s*=\s*"([^"]+)"[^<>]*>([\s\S]*?)<\/[^<>]*?invoke\s*>/g;
+  const paramRe = /<[^<>]*?parameter\s+name\s*=\s*"([^"]+)"([^<>]*)>([\s\S]*?)<\/[^<>]*?parameter\s*>/g;
+  for (const m of text.matchAll(invokeRe)) {
+    const args = {};
+    for (const p of m[2].matchAll(paramRe)) {
+      const raw = p[3].trim();
+      if (/string\s*=\s*"true"/.test(p[2])) {
+        args[p[1]] = p[3];
+      } else {
+        try {
+          args[p[1]] = JSON.parse(raw);
+        } catch (e) {
+          args[p[1]] = raw;
+        }
+      }
+    }
+    let action = m[1].trim();
+    // Variante: invoke genérico com "action"/"args" como parâmetros.
+    if (typeof args.action === 'string' && (action === 'action' || action === 'browser')) {
+      action = args.action;
+      list.push({action, args: (args.args && typeof args.args === 'object') ? args.args : {}});
+    } else {
+      list.push({action, args});
+    }
+  }
+  return list;
+}
+
 function parseAction(text) {
-  let candidate = String(text).trim();
-  const fence = /```(?:json)?\s*([\s\S]*?)```/i.exec(candidate);
-  if (fence) candidate = fence[1];
-  const start = candidate.indexOf('{');
-  const end = candidate.lastIndexOf('}');
-  if (start === -1 || end === -1 || end <= start) return null;
-  try {
-    const parsed = JSON.parse(candidate.slice(start, end + 1));
+  const markup = parseToolMarkup(String(text));
+  if (markup.length) {
+    const before = String(text).split(/<[^<>]*?(function_calls|invoke)/)[0].trim();
+    return {thought: before.slice(0, 500), list: markup};
+  }
+  for (const parsed of jsonObjects(String(text))) {
+    if (!parsed || typeof parsed !== 'object') continue;
     if (Array.isArray(parsed.actions) && parsed.actions.length) {
       const list = parsed.actions.filter((a) => a && typeof a.action === 'string');
-      if (!list.length) return null;
-      return {thought: parsed.thought || '', list};
+      if (list.length) return {thought: parsed.thought || '', list};
     }
-    if (typeof parsed.action !== 'string') return null;
-    return {thought: parsed.thought || '', list: [{action: parsed.action, args: parsed.args || {}}]};
-  } catch (e) {
-    return null;
+    if (typeof parsed.action === 'string') {
+      return {thought: parsed.thought || '', list: [{action: parsed.action, args: parsed.args || {}}]};
+    }
   }
+  return null;
 }
 
 function shortArgs(args) {
   const copy = {...(args || {})};
+  // Não exibe no chat valores sem espaço que vieram do AGENTS.md ou das
+  // mensagens do usuário (podem ser senhas).
+  if (typeof copy.text === 'string' && copy.text.length >= 4 &&
+      ((state.agents.text || '').includes(copy.text) ||
+       (!/\s/.test(copy.text) && userChatText().includes(copy.text)))) {
+    copy.text = '••••';
+  }
   if (typeof copy.text === 'string' && copy.text.length > 40) copy.text = `${copy.text.slice(0, 40)}…`;
   if (typeof copy.code === 'string') copy.code = `${copy.code.slice(0, 40)}…`;
   const s = JSON.stringify(copy);
@@ -568,7 +734,12 @@ async function runAgent(signal) {
       return;
     }
 
-    state.messages.push({role: 'assistant', content: reply});
+    // Guarda só a ação interpretada: texto extra (JSONs a mais, resultados
+    // inventados pelo modelo) contaminaria as próximas etapas.
+    state.messages.push({role: 'assistant', content: JSON.stringify(
+        parsed.list.length === 1 ?
+            {thought: parsed.thought, ...parsed.list[0]} :
+            {thought: parsed.thought, actions: parsed.list})});
     if (parsed.thought) addMessage('thought', parsed.thought);
 
     const sig = JSON.stringify(parsed.list);
@@ -680,6 +851,10 @@ function newConversation() {
 
 // ----------------------------------------------------------------------- UI
 
+function refreshProviderFields() {
+  $('cfAccountField').hidden = state.provider !== 'cloudflare';
+}
+
 function init() {
   $('settingsToggle').addEventListener('click', () => {
     $('settings').hidden = !$('settings').hidden;
@@ -693,8 +868,15 @@ function init() {
     state.model = (stored[SETTINGS_STORAGE]?.models || {})[state.provider] ||
         DEFAULT_MODELS[state.provider];
     $('model').value = state.model;
+    refreshProviderFields();
     await saveSettings();
     await refreshKeyState();
+  });
+
+  $('cfAccount').addEventListener('change', async () => {
+    state.cfAccount = $('cfAccount').value.trim();
+    $('cfAccount').value = state.cfAccount;
+    await saveSettings();
   });
 
   $('model').addEventListener('change', async () => {
@@ -710,6 +892,11 @@ function init() {
 
   $('cdp').addEventListener('change', async () => {
     state.cdp = $('cdp').checked;
+    await saveSettings();
+  });
+
+  $('agentSecrets').addEventListener('change', async () => {
+    state.agentSecrets = $('agentSecrets').checked;
     await saveSettings();
   });
 
@@ -785,7 +972,10 @@ function init() {
     $('model').value = state.model;
     $('control').checked = state.control;
     $('cdp').checked = state.cdp;
+    $('agentSecrets').checked = state.agentSecrets;
     $('maxSteps').value = state.maxSteps;
+    $('cfAccount').value = state.cfAccount;
+    refreshProviderFields();
     $('settings').hidden = true;
     refreshAgentsState();
     await refreshKeyState();

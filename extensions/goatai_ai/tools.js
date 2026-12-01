@@ -23,7 +23,7 @@ async function goataiPage(op, p) {
       '[role=menuitem],[role=menuitemcheckbox],[role=menuitemradio],' +
       '[role=option],[role=switch],[role=combobox],[role=textbox],' +
       '[role=searchbox],[role=slider],[role=treeitem],[onclick],' +
-      '[tabindex]:not([tabindex="-1"])';
+      '[onmousedown],[onmouseup],[tabindex]:not([tabindex="-1"])';
 
   function visible(el) {
     const r = el.getBoundingClientRect();
@@ -123,6 +123,14 @@ async function goataiPage(op, p) {
       if (el.hasAttribute(a)) attrs.push(`${a.slice(5)}=${el.getAttribute(a)}`);
     }
     if (el.disabled || el.getAttribute('aria-disabled') === 'true') attrs.push('desabilitado');
+    if (label.length <= 14 && ['A', 'BUTTON', 'INPUT', 'IMG'].includes(el.tagName)) {
+      const row = el.closest('tr');
+      if (row && row.cells && row.cells.length > 1) {
+        const ctx = clean(Array.from(row.cells).map((c) => clean(c.innerText, 50))
+            .filter((t) => t && t !== label).join(' | '), 140);
+        if (ctx) attrs.push(`linha=${JSON.stringify(ctx)}`);
+      }
+    }
     if (attrs.length) parts.push(attrs.join(' '));
     return parts.join(' ');
   }
@@ -228,7 +236,10 @@ async function goataiPage(op, p) {
         '[role=dialog]:not([aria-hidden=true]),[aria-modal=true],dialog[open]');
     if (modal && visible(modal)) h.push(`MODAL/DIÁLOGO ABERTO: ${JSON.stringify(labelOf(modal).slice(0, 60))}`);
     const pw = Array.from(document.querySelectorAll('input[type=password]')).filter(visible);
-    if (pw.length) h.push('CAMPO DE SENHA presente → o usuário deve preencher (use ask_user)');
+    if (pw.length) {
+      h.push('CAMPO DE SENHA presente → se o usuário forneceu a senha deste site ' +
+          '(chat ou AGENTS.md), digite-a com type; senão, use ask_user');
+    }
     const captcha = document.querySelector(
         'iframe[src*="recaptcha"],iframe[src*="hcaptcha"],iframe[src*="turnstile"],' +
         'iframe[src*="captcha"],#captcha_container,.captcha_verify_container,' +
@@ -311,7 +322,8 @@ async function goataiPage(op, p) {
       const {el, error} = byRef(p.ref);
       if (error) return {ok: false, error};
       el.scrollIntoView({block: 'center', inline: 'center', behavior: 'instant'});
-      await new Promise((r) => requestAnimationFrame(() => r()));
+      // rAF fica congelado em abas de fundo; setTimeout não.
+      await new Promise((r) => setTimeout(r, 50));
       const r = el.getBoundingClientRect();
       const cx = r.left + Math.min(r.width / 2, Math.max(1, r.width - 1));
       const cy = r.top + Math.min(r.height / 2, Math.max(1, r.height - 1));
@@ -375,7 +387,9 @@ async function goataiPage(op, p) {
       const {el, error} = byRef(p.ref);
       if (error) return {ok: false, error};
       const isPassword = el.tagName === 'INPUT' && el.type === 'password';
-      if (isPassword) return {ok: true, isPassword: true};
+      if (isPassword && !p.allowPassword) {
+        return {ok: true, isPassword: true, host: location.hostname};
+      }
       el.scrollIntoView({block: 'center', behavior: 'instant'});
       el.focus();
       const editable = el.isContentEditable;
@@ -400,7 +414,7 @@ async function goataiPage(op, p) {
       const active = deepActive();
       return {
         ok: true,
-        isPassword: false,
+        isPassword,
         kind: field ? 'field' : (editable ? 'editable' : 'other'),
         focused: active === el || el.contains(active),
       };
@@ -409,7 +423,7 @@ async function goataiPage(op, p) {
     case 'set_value': {
       const {el, error} = byRef(p.ref);
       if (error) return {ok: false, error};
-      if (el.tagName === 'INPUT' && el.type === 'password') {
+      if (el.tagName === 'INPUT' && el.type === 'password' && !p.allowPassword) {
         return {ok: false, error: 'campo de senha: peça ao usuário (ask_user)'};
       }
       el.focus();
@@ -434,6 +448,7 @@ async function goataiPage(op, p) {
       if (error) return {ok: false, error};
       if (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT') {
         el.dispatchEvent(new Event('change', {bubbles: true}));
+        if (el.type === 'password') return {ok: true, value: el.value ? '(senha preenchida)' : ''};
         return {ok: true, value: clean(el.value, 200)};
       }
       return {ok: true, value: clean(el.innerText, 200)};
@@ -576,11 +591,66 @@ async function goataiPage(op, p) {
 const GoataiTools = (() => {
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const attached = new Set();
-  const options = {cdp: true};
+  // userText(): texto das mensagens escritas pelo usuário na conversa atual.
+  const options = {cdp: true, agentSecrets: true, agentsText: '', userText: () => ''};
+
+  // O site é "citado" no texto se o domínio completo aparece, ou algum rótulo
+  // distintivo dele (ex.: "siga" de siga.cps.sp.gov.br) aparece como palavra.
+  const GENERIC_LABELS = new Set(['www', 'com', 'net', 'org', 'gov', 'edu', 'br',
+    'app', 'login', 'auth', 'accounts', 'account', 'web', 'site', 'portal', 'sso']);
+  function hostMentioned(host, text) {
+    const lower = text.toLowerCase();
+    host = host.toLowerCase();
+    if (lower.includes(host)) return true;
+    return host.split('.').some((label) => label.length >= 3 &&
+        !GENERIC_LABELS.has(label) &&
+        new RegExp(`(^|[^a-z0-9])${label}([^a-z0-9]|$)`).test(lower));
+  }
+
+  // Senha só pode ser digitada se o próprio usuário a escreveu explicitamente
+  // (no AGENTS.md ou numa mensagem do chat) e o site da página também é citado
+  // no mesmo texto (evita senhas inventadas e phishing em outros domínios).
+  function secretAllowed(host, text) {
+    if (!options.agentSecrets || !text || !host) return false;
+    const sources = [options.agentsText || '', options.userText() || ''];
+    return sources.some((src) => src && src.includes(text) && hostMentioned(host, src));
+  }
   let agentTabId = null;
 
+  // Diálogos nativos (alert/confirm/prompt) abertos por aba. Eles congelam a
+  // página: injeções e eventos de entrada ficam esperando até serem fechados.
+  const dialogs = new Map();
+
   if (chrome.debugger) {
-    chrome.debugger.onDetach.addListener((source) => attached.delete(source.tabId));
+    chrome.debugger.onDetach.addListener((source) => {
+      attached.delete(source.tabId);
+      dialogs.delete(source.tabId);
+    });
+    chrome.debugger.onEvent.addListener((source, method, params) => {
+      if (method === 'Page.javascriptDialogOpening') {
+        dialogs.set(source.tabId, {type: params.type, message: String(params.message || '').slice(0, 500)});
+      } else if (method === 'Page.javascriptDialogClosed') {
+        dialogs.delete(source.tabId);
+      }
+    });
+  }
+
+  function dialogError(tabId) {
+    const d = dialogs.get(tabId);
+    if (!d) return null;
+    return `há um diálogo "${d.type}" aberto na página: ${JSON.stringify(d.message)}. ` +
+        'Leia-o e responda com dialog {"accept":true} (OK) ou {"accept":false} (Cancelar)' +
+        (d.type === 'prompt' ? ', com "text" para preencher.' : '.');
+  }
+
+  function withTimeout(promise, ms, tabId, what) {
+    let timer;
+    const timeout = new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error(dialogError(tabId) ||
+          `${what}: a página não respondeu em ${ms / 1000}s (travada ou ocupada); ` +
+          'tente wait, reload ou screenshot')), ms);
+    });
+    return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
   }
 
   // ------------------------------------------------------------------ abas
@@ -636,7 +706,11 @@ const GoataiTools = (() => {
         {tabId, allFrames: true} :
         {tabId, frameIds: frames};
     try {
-      return await chrome.scripting.executeScript({target, func: goataiPage, args: [op, payload]});
+      const pending = dialogError(tabId);
+      if (pending) throw new Error(pending);
+      return await withTimeout(
+          chrome.scripting.executeScript({target, func: goataiPage, args: [op, payload]}),
+          op === 'quiet' ? 6000 : 20000, tabId, op);
     } catch (e) {
       const msg = String(e?.message || e);
       if (/error page/i.test(msg)) {
@@ -694,6 +768,9 @@ const GoataiTools = (() => {
     try {
       await chrome.debugger.attach({tabId}, '1.3');
       attached.add(tabId);
+      // Page.enable também reporta um diálogo que já esteja aberto.
+      await chrome.debugger.sendCommand({tabId}, 'Page.enable').catch(() => {});
+      await sleep(50);
       return true;
     } catch (e) {
       if (/already attached/i.test(String(e?.message))) {
@@ -705,7 +782,25 @@ const GoataiTools = (() => {
   }
 
   function cdp(tabId, method, params = {}) {
-    return chrome.debugger.sendCommand({tabId}, method, params);
+    const call = chrome.debugger.sendCommand({tabId}, method, params);
+    if (!method.startsWith('Input.')) return withTimeout(call, 15000, tabId, method);
+    // Um clique/tecla que abre alert() só "termina" quando o diálogo fecha:
+    // considera a entrada entregue assim que o diálogo aparece.
+    return withTimeout(new Promise((resolve, reject) => {
+      const poll = setInterval(() => {
+        if (dialogs.has(tabId)) {
+          clearInterval(poll);
+          resolve({dialog: true});
+        }
+      }, 150);
+      call.then((v) => {
+        clearInterval(poll);
+        resolve(v);
+      }, (e) => {
+        clearInterval(poll);
+        reject(e);
+      });
+    }), 15000, tabId, method);
   }
 
   async function detachAll() {
@@ -902,21 +997,29 @@ const GoataiTools = (() => {
     if (typeof args.text !== 'string') throw new Error('informe "text"');
     const loc = await locate(tab.id, {ref: args.ref, selector: args.selector});
     const clear = args.clear !== false;
-    const focus = await injectOne(tab.id, loc.frameId, 'focus', {ref: loc.ref, clear});
+    let focus = await injectOne(tab.id, loc.frameId, 'focus', {ref: loc.ref, clear});
     if (!focus?.ok) throw new Error(focus?.error || 'falha ao focar');
-    if (focus.isPassword) {
-      return {
-        ok: false,
-        error: 'campo de SENHA: é proibido digitar senhas. Use ask_user para ' +
-            'pedir que o usuário preencha diretamente na página.',
-      };
+    let secret = false;
+    if (focus.isPassword && focus.host !== undefined) {
+      if (!secretAllowed(focus.host, args.text)) {
+        return {
+          ok: false,
+          error: 'campo de SENHA: só é permitido digitar uma senha que o usuário ' +
+              'escreveu explicitamente (no chat ou no AGENTS.md) junto com o nome ' +
+              `deste site (${focus.host}). Caso contrário, use ask_user para o ` +
+              'usuário preencher diretamente na página.',
+        };
+      }
+      secret = true;
+      focus = await injectOne(tab.id, loc.frameId, 'focus', {ref: loc.ref, clear, allowPassword: true});
     }
     let method = 'js';
     if (focus.focused && await cdpReady(tab.id)) {
       if (args.text) await cdp(tab.id, 'Input.insertText', {text: args.text});
       method = 'teclado';
     } else {
-      const r = await injectOne(tab.id, loc.frameId, 'set_value', {ref: loc.ref, text: args.text, clear});
+      const r = await injectOne(tab.id, loc.frameId, 'set_value',
+          {ref: loc.ref, text: args.text, clear, allowPassword: secret});
       if (!r?.ok) return r;
     }
     const after = await injectOne(tab.id, loc.frameId, 'after_type', {ref: loc.ref});
@@ -924,7 +1027,9 @@ const GoataiTools = (() => {
       await sleep(150);
       await press(tab, {key: 'Enter'});
     }
-    return {ok: true, method, field: loc.desc, now: after?.value};
+    const out = {ok: true, method, field: loc.desc, now: after?.value};
+    if (secret) out.secret = true;
+    return out;
   }
 
   async function press(tab, args) {
@@ -1003,6 +1108,19 @@ const GoataiTools = (() => {
     const code = String(args.code || '');
     if (!code) throw new Error('informe "code"');
     const expression = `(async () => { ${code} })()`;
+    const frame = args.frame ?? (args.ref ? parseRef(args.ref).frameId : 0);
+    const frameId = typeof frame === 'string' ? Number(frame.replace(/^f/, '').replace(/e\d+$/, '')) : Number(frame);
+    if (frameId) {
+      const [r] = await withTimeout(chrome.scripting.executeScript({
+        target: {tabId: tab.id, frameIds: [frameId]},
+        world: 'MAIN',
+        args: [expression],
+        func: (src) => Promise.resolve((0, eval)(src)).then(
+            (v) => ({ok: true, value: JSON.stringify(v ?? null)?.slice(0, 6000)}),
+            (e) => ({ok: false, error: String(e)})),
+      }), 20000, tab.id, 'run_js');
+      return r?.result || {ok: false, error: 'sem retorno'};
+    }
     if (await cdpReady(tab.id)) {
       const r = await cdp(tab.id, 'Runtime.evaluate',
           {expression, awaitPromise: true, returnByValue: true, timeout: 15000});
@@ -1022,8 +1140,30 @@ const GoataiTools = (() => {
     return r?.result || {ok: false, error: 'sem retorno'};
   }
 
+  const ALIASES = {get_page: 'snapshot', read: 'read_page', goto: 'navigate', open: 'open_tab'};
+
   async function execute(action, args = {}) {
+    action = ALIASES[action] || action;
+    const pinned = args.tab_id ?? (action === 'switch_tab' || action === 'close_tab' ? undefined : args.tabId);
+    if (pinned !== undefined && pinned !== null && pinned !== '') {
+      const t = await chrome.tabs.get(Number(pinned)).catch(() => null);
+      if (!t) throw new Error(`aba ${pinned} não existe (use list_tabs)`);
+      await setTab(t.id);
+    }
     let tab = await currentTab();
+    if (options.cdp) await cdpReady(tab.id);
+    if (action === 'dialog') {
+      if (!dialogs.has(tab.id)) return {ok: false, error: 'nenhum diálogo aberto'};
+      const d = dialogs.get(tab.id);
+      await chrome.debugger.sendCommand({tabId: tab.id}, 'Page.handleJavaScriptDialog',
+          {accept: args.accept !== false, promptText: args.text === undefined ? undefined : String(args.text)});
+      dialogs.delete(tab.id);
+      await settle(tab.id);
+      return {ok: true, closed: d};
+    }
+    const downloads = [];
+    const onDownload = (d) => downloads.push(d.id);
+    if (chrome.downloads) chrome.downloads.onCreated.addListener(onDownload);
     const created = [];
     const onCreated = (t) => created.push(t.id);
     chrome.tabs.onCreated.addListener(onCreated);
@@ -1164,6 +1304,33 @@ const GoataiTools = (() => {
       if (settleAfter) await settle(tab.id, {nav});
     } finally {
       chrome.tabs.onCreated.removeListener(onCreated);
+    }
+
+    if (chrome.downloads) {
+      // Downloads costumam começar logo após o clique; dá um tempo para
+      // aparecerem e terminarem.
+      if (settleAfter && !downloads.length) await sleep(800);
+      chrome.downloads.onCreated.removeListener(onDownload);
+      if (downloads.length) {
+        const start = Date.now();
+        let items = [];
+        while (Date.now() - start < 30000) {
+          items = (await Promise.all(downloads.map((id) => chrome.downloads.search({id}))))
+              .flat();
+          if (items.every((d) => d.state !== 'in_progress')) break;
+          await sleep(500);
+        }
+        result.downloads = items.map((d) => ({
+          filename: d.filename, url: (d.finalUrl || d.url || '').slice(0, 150),
+          state: d.state, bytes: d.fileSize || d.bytesReceived,
+          ...(d.error ? {error: d.error} : {}),
+        }));
+      }
+    }
+
+    if (dialogs.has(tab.id)) {
+      result.dialog = dialogs.get(tab.id);
+      result.dica_dialogo = 'a página abriu um diálogo nativo; responda com dialog {"accept":true|false}';
     }
 
     if (created.length) {
