@@ -1143,9 +1143,39 @@ class Bridge:
                 self.emulator_proc.kill()
 
 
+def pid_alive(pid):
+    """Verifica se o processo existe (Windows não reparenta filhos)."""
+    if not pid:
+        return False
+    if os.name == 'nt':
+        import ctypes
+
+        PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+        STILL_ACTIVE = 259
+        kernel32 = ctypes.windll.kernel32
+        handle = kernel32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False,
+                                      int(pid))
+        if not handle:
+            return False
+        try:
+            code = ctypes.c_ulong()
+            if not kernel32.GetExitCodeProcess(handle, ctypes.byref(code)):
+                return False
+            return code.value == STILL_ACTIVE
+        finally:
+            kernel32.CloseHandle(handle)
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
 async def watch_parent(parent, stop):
     while not stop.is_set():
-        if parent and os.getppid() != parent:
+        if parent and not pid_alive(parent):
             log('navegador encerrado; saindo')
             stop.set()
             return
@@ -1154,14 +1184,10 @@ async def watch_parent(parent, stop):
 
 async def watch_pid(pid, stop):
     while not stop.is_set():
-        try:
-            os.kill(pid, 0)
-        except ProcessLookupError:
+        if not pid_alive(pid):
             log(f'processo {pid} encerrado; saindo')
             stop.set()
             return
-        except PermissionError:
-            pass
         await asyncio.sleep(2)
 
 
@@ -1191,7 +1217,12 @@ async def main():
     stop = asyncio.Event()
     loop = asyncio.get_running_loop()
     for sig in (signal.SIGINT, signal.SIGTERM):
-        loop.add_signal_handler(sig, stop.set)
+        try:
+            loop.add_signal_handler(sig, stop.set)
+        except (NotImplementedError, AttributeError, RuntimeError):
+            # Windows (ProactorEventLoop) não suporta add_signal_handler;
+            # o vigia do processo pai encerra a ponte quando o navegador sai.
+            pass
     if opts.parent_pid:
         asyncio.create_task(watch_pid(opts.parent_pid, stop))
     elif opts.watch_parent:

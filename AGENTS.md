@@ -284,14 +284,36 @@ git -C src apply --reverse --check ../branding/patches/goatai-branding.patch
 
 ## Windows
 
-- **Não** compila de Linux; precisa de Windows real (VS 2022 Build Tools,
-  SDK, 150 GB, long paths).
+- **Não** compila de Linux; precisa de Windows real. Validado em 2026-12 com
+  Windows 11 (26200), **VS 2026 (18.11)** + **SDK 10.0.28000.0**,
+  16 threads / 32 GB, `-Jobs 16`. (Chromium 160 lista VS 2026 em
+  `build/vs_toolchain.py`; VS 2022 com o SDK 28000 também serve.)
 - `docs/BUILD_WINDOWS.md`; `scripts/windows/bootstrap.ps1` (fetch na revisão
   fixa + patch) e `build.ps1` (gn/ninja + extensões).
-- `windows/args.gn` release **não-componente**, sem PGO/LTO.
+- `windows/args.gn` release **não-componente**, sem PGO/LTO. No Windows o
+  binário real é `chrome.dll` (~340 MB) + `chrome.exe` (stub de 3 MB).
+- Execução: `windows\goatai.cmd` (perfil `.run\profile`, as duas extensões
+  via `--load-extension`, `--disable-field-trial-config` e
+  `--silent-debugger-extension-api`).
 - No Windows o exe ainda é `chrome.exe` (rename só no Linux para não quebrar
   chrome_elf/instalador).
-- Instalador (`mini_installer`) e assinatura ficam para depois.
+- Armadilhas do caminho Windows (já corrigidas nos scripts):
+  - `depot_tools` precisa do `bootstrap\win_tools.bat` (Python/CIPD próprio);
+    sem isso o `fetch` falha com `python3_bin_reldir.txt not found`.
+  - `gclient sync --revision` busca o **histórico inteiro**; o bootstrap faz
+    `git fetch --depth=1 origin <revisão>` antes.
+  - `core.autocrlf=false` no checkout do Chromium (patch é LF).
+  - O patch do branding já esteve commitado em **CRLF** e o `git apply`
+    falhava nos binários; hoje é LF e validado com `--reverse --check`.
+  - `$PSScriptRoot` vem vazio no bloco `param()` do PowerShell 5.1.
+  - Ícones do Windows em `branding/icons/win/` substituem
+    `chrome/app/theme/chromium/win/chromium{,_doc}.ico`.
+- Validado: NTP/tema/abas verticais, painel IA (extensão carregada), páginas
+  web e fechamento limpo (sem processos órfãos). Copyright do RC usa ano
+  literal (o RC do Windows não expande `@LASTCHANGE_YEAR@`).
+- Pendente: painel Android no Windows (a ponte `bridge/goatai_android_bridge.py`
+  é stdlib e deve rodar, mas precisa de `adb`/emulador) e instalador
+  (`mini_installer`) + assinatura.
 
 ## Vídeo / VA-API (performance)
 
