@@ -50,9 +50,10 @@ o build completo leva horas e gera ~40 GB em `src\out\Release`.
   `--load-extension` das extensões **Goatai IA** e **Goatai Android**,
   `--disable-field-trial-config` e `--silent-debugger-extension-api`)
 - Painel Android: a ponte (`extensions/goatai_android/bridge`) sobe sozinha com
-  `python` do PATH e escuta em `127.0.0.1:27190`; para usar o aparelho
-  instale o **adb** (Android SDK/Android Studio) ou defina `ANDROID_HOME`.
-  Sem adb o painel mostra "adb não encontrado".
+  o `python` ao lado do `chrome.exe` (o instalador coloca um embutido) ou do
+  PATH, e escuta em `127.0.0.1:27190`; usa o SDK de `ANDROID_HOME` ou
+  `%LOCALAPPDATA%\Android\Sdk`. O instalador prepara tudo (ver
+  [Instalador](#instalador)); sem adb o painel mostra "adb não encontrado".
 
 > No Windows o executável ainda se chama `chrome.exe` (o rename para
 > `goatai.exe` foi feito só no Linux, para não quebrar chrome_elf/instalador).
@@ -75,6 +76,124 @@ o build completo leva horas e gera ~40 GB em `src\out\Release`.
 - Não é instalador e não leva PDB/objetos (o pacote fica ~430 MB, ~190 MB
   zipado).
 
+
+## Instalador
+
+O instalador (`Goatai-<versão>-setup.exe`) é montado **a partir do pacote
+portátil**: não recompila o Chromium. Qualquer PC Windows com o pacote
+portátil e internet consegue gerar o instalador; o PC de build só precisa
+gerar o pacote.
+
+### Pré-requisitos
+
+- Windows 10/11 x64 com PowerShell 5.1 (já vem no Windows).
+- Internet (o script baixa o Python embutido, o Inno Setup se faltar e o
+  texto da licença do Android SDK).
+- O repositório atualizado (`git pull`) — as extensões e o instalador vêm
+  dele.
+- O pacote portátil (`Goatai-<versão>-win64.zip` ou a pasta), gerado pelo
+  `package.ps1` no PC de build (seção anterior).
+- **Inno Setup 6**: se não estiver instalado, use `-InstallInno` (instala a
+  6.7.4 conferindo o SHA-256; precisa de administrador). Pode também
+  instalar à mão de <https://jrsoftware.org/isdl.php>.
+
+### Passo a passo
+
+```powershell
+cd goatai-browser
+git pull
+
+# 1) pacote portátil (só no PC de build, depois do build.ps1)
+powershell -ExecutionPolicy Bypass -File .\scripts\windows\package.ps1
+
+# 2) instalador (em qualquer PC com o pacote)
+powershell -ExecutionPolicy Bypass -File .\scripts\windows\build-installer.ps1 `
+  -Portable dist\Goatai-0.7.3-win64.zip -InstallInno
+```
+
+- `-Portable` aceita o `.zip` ou a pasta do pacote.
+- `-OutDir <pasta>` muda a saída (padrão `dist\`); `-Iscc <caminho>` aponta
+  um `ISCC.exe` fora dos lugares padrão.
+- Leva ~2 min (a compressão LZMA2 é a parte lenta).
+
+Saída:
+
+- `dist\Goatai-<versão>-setup.exe` (~155 MB) e `dist\Goatai-<versão>-setup.exe.sha256`
+- `dist\installer-staging\` (pasta de trabalho; pode apagar)
+- `dist\.cache\` (Python e Inno baixados; reaproveitados nos próximos builds)
+
+A versão vem do arquivo `VERSION` do repositório.
+
+### O que o script faz
+
+1. Extrai o pacote portátil para `dist\installer-staging\app`.
+2. Troca `extensions\goatai_ai` e `extensions\goatai_android` pelas do
+   repositório (o pacote pode ser de uma versão anterior).
+3. Baixa o **Python embutido 3.14.4** (SHA-256 fixo) e coloca o `pythonw`
+   renomeado para `python.exe` (+ `python314.dll` e `python314._pth`) ao lado
+   do `chrome.exe`: o Goatai chama `python` para subir a ponte do painel
+   Android e o Windows procura primeiro na pasta do executável. O Python
+   completo (com console) vai para `python\`.
+4. Copia `installer\android_setup.py` e o guia `installer\welcome\`.
+5. Extrai o texto oficial da licença do Android SDK (repositório do Google).
+6. Compila `installer\goatai.iss` com o ISCC.
+
+### O que o instalador faz no PC do usuário
+
+1. Instala em `C:\Program Files\Goatai` (pasta fixa: o ID da extensão
+   Goatai IA depende do caminho). Pede administrador.
+2. Cria atalhos do usuário que instalou: menu Iniciar (Goatai, Guia do
+   Goatai, Preparar Android) e, opcional, área de trabalho. Perfil em
+   `%LOCALAPPDATA%\Goatai\profile`.
+3. Se a opção **Preparar o Android** estiver marcada: mostra a licença do
+   Android SDK (precisa aceitar), ativa a **Plataforma do Hipervisor do
+   Windows** se estiver desligada (pede reinicialização no fim) e roda o
+   `android_setup.py` numa janela de console com o progresso:
+   - baixa do Google (~2,1 GB, 4 conexões) platform-tools, emulador estável e
+     `system-images;android-35;google_apis_playstore;x86_64`, conferindo o
+     SHA-1, em `%LOCALAPPDATA%\Android\Sdk`;
+   - cria o AVD `Goatai_Phone`, define `ANDROID_HOME`/`ANDROID_SDK_ROOT` e
+     põe `platform-tools` no PATH do usuário;
+   - com a aceleração já ativa, faz o primeiro boot do emulador (snapshot).
+4. No fim, abre o Goatai no guia de boas-vindas (chaves de API, AGENTS.md,
+   Android, segurança).
+
+O desinstalador remove o Goatai; o perfil e o Android SDK ficam.
+
+### Testar
+
+- Interativo: execute o `.exe` e siga o assistente.
+- Silencioso (com log):
+
+  ```powershell
+  .\dist\Goatai-0.7.3-setup.exe /VERYSILENT /TASKS="android,whpx,desktopicon" /ACCEPTSDKLICENSE=yes /LOG="install.log"
+  ```
+
+  Sem `/ACCEPTSDKLICENSE=yes` a etapa do Android é pulada (a licença não foi
+  aceita). Tarefas: `android`, `whpx` (só aparece se o hipervisor estiver
+  desligado), `desktopicon`.
+- Conferir depois: `adb version` num terminal novo, Menu Iniciar → Goatai,
+  botão de celular do Goatai → **Ligar Goatai_Phone**.
+- Log da ponte: `%USERPROFILE%\.local\share\goatai\android\bridge.log`.
+- Para refazer só o Android: Menu Iniciar → Goatai → **Preparar Android**.
+
+### Problemas conhecidos (já tratados nos scripts)
+
+- `goatai.iss` e `build-installer.ps1` estão em **UTF-8 com BOM**: o Inno e o
+  PowerShell 5.1 leem arquivo sem BOM como ANSI e os acentos quebram. Ao
+  editar, mantenha o BOM.
+- `#define` do ISPP usa **aspas simples** (com aspas duplas os `""` viram `"`
+  e o ISCC acusa "Mismatched or misplaced quotes").
+- Compressão `lzma2/ultra64` com várias threads estoura a memória do ISCC
+  (32 bits): usamos `lzma2/max` + `LZMAUseSeparateProcess=yes`.
+- `tempfile.mkdtemp` (Python 3.13+) cria pasta com ACL só do dono; rodando
+  elevado, o SDK ficava inacessível para o usuário ("adb não encontrado").
+  O `android_setup.py` cria as pastas com `os.makedirs` e faz
+  `icacls /reset` no SDK.
+- Sem assinatura de código: o SmartScreen mostra "editor desconhecido"
+  (Mais informações → Executar assim mesmo).
+- Numa VM, o emulador Android precisa de virtualização aninhada e costuma não
+  iniciar; o resto do instalador funciona.
 
 ## Revisão e patch
 

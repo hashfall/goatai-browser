@@ -280,6 +280,13 @@ O Chromium não compila de Linux para Windows. Para uma build nativa no
 Windows, siga `docs/BUILD_WINDOWS.md` e use os scripts
 `scripts/windows/bootstrap.ps1` e `scripts/windows/build.ps1`.
 
+Depois do build, `scripts/windows/package.ps1` gera o pacote portátil e
+`scripts/windows/build-installer.ps1 -Portable <zip>` monta o instalador
+(`Goatai-<versão>-setup.exe`, Inno Setup) sem recompilar nada: instala o
+Goatai, prepara o Android SDK + o emulador `Goatai_Phone` (adb no PATH) e
+abre um guia de chaves de API e do AGENTS.md. Passo a passo em
+`docs/BUILD_WINDOWS.md` → "Instalador".
+
 ## Tema retrô vaporwave
 
 Tema embutido, quadrado e com bordas neon (não depende de extensão):

@@ -315,9 +315,53 @@ git -C src apply --reverse --check ../branding/patches/goatai-branding.patch
   (runtime, locales en-US/pt-BR/es, as duas extensões e `Goatai.cmd`).
   Inclui o `<versão>.manifest` SxS (registra `chrome_elf.dll`); sem ele o
   Windows dá "side-by-side configuration is incorrect".
-- Pendente: painel Android no Windows (a ponte `bridge/goatai_android_bridge.py`
-  é stdlib e deve rodar, mas precisa de `adb`/emulador) e instalador
-  (`mini_installer`) + assinatura.
+- **Instalador próprio (Inno Setup 6.7.4)**: `scripts/windows/build-installer.ps1
+  -Portable <zip do package.ps1> [-InstallInno]` gera
+  `dist\Goatai-<versão>-setup.exe` (~154 MB) **sem recompilar o Chromium**
+  (usa o pacote portátil; as extensões são trocadas pelas do repo). Arquivos
+  em `scripts/windows/installer/` (`goatai.iss`, `android_setup.py`,
+  `welcome/index.html`). O que ele faz:
+  - instala em `C:\Program Files\Goatai` (pasta fixa: o ID da Goatai IA
+    depende do caminho), atalhos do usuário (perfil em
+    `%LOCALAPPDATA%\Goatai\profile`), desinstalador;
+  - Python embutido 3.14.4 (SHA-256 fixo): o `pythonw` renomeado para
+    `python.exe` + `python314.dll`/`._pth` ficam **ao lado do chrome.exe**
+    (o Goatai chama `python` e o Windows procura primeiro na pasta do
+    executável), sem mexer no PATH do sistema e sem janela de console; o
+    Python completo (com console) fica em `python\`;
+  - página com o texto oficial da **licença do Android SDK** (tirado do
+    `repository2-4.xml`) e caixa "Aceito"; silencioso exige
+    `/ACCEPTSDKLICENSE=yes`;
+  - ativa a **Plataforma do Hipervisor** (WHPX) se estiver desligada e pede
+    reinicialização;
+  - `android_setup.py` (sem Java/sdkmanager): lê os índices do Google,
+    baixa platform-tools, emulador estável e
+    `system-images;android-35;google_apis_playstore;x86_64` (~2,1 GB, 4
+    conexões com Range: o CDN limita ~0,4 MB/s por conexão), confere SHA-1,
+    grava `package.xml` e `licenses/`, cria o AVD `Goatai_Phone`, define
+    `ANDROID_HOME`/`ANDROID_SDK_ROOT` e põe `platform-tools` no PATH do
+    usuário; com WHPX já ativo faz o primeiro boot (snapshot);
+  - abre o Goatai no guia `welcome/index.html` (chaves de API de cada
+    provedor, AGENTS.md, Android, segurança), que fica no menu Iniciar.
+- A ponte no Windows: SDK padrão `%LOCALAPPDATA%\Android\Sdk`, procura
+  `adb.exe`/`emulator.exe` e cria os processos com `CREATE_NO_WINDOW` (sem
+  isso cada adb abriria um console, já que a ponte roda no pythonw).
+- Armadilhas do instalador: `#define` do ISPP com aspas simples (com aspas
+  duplas o `""` vira `"`); `lzma2/ultra64` com várias threads estoura a
+  memória do ISCC (32 bits) → `lzma2/max` + `LZMAUseSeparateProcess`; o
+  `.iss` e o `.ps1` precisam de UTF-8 **com BOM** (senão os acentos quebram);
+  em modo silencioso a página da licença precisa ser pulada (senão o Inno
+  aborta com "Failed to proceed to next wizard page"); `tempfile.mkdtemp`
+  (Python 3.13+ no Windows) cria pasta com ACL só do dono e, rodando elevado,
+  o SDK ficava inacessível ao usuário ("adb não encontrado") → `os.makedirs`
+  + `icacls /reset` no SDK.
+- Passo a passo completo para gerar o instalador em outro PC:
+  `docs/BUILD_WINDOWS.md` → "Instalador".
+- Teste na VM `win11` (libvirt) pelo QEMU guest agent (`guest-exec` como
+  SYSTEM); para rodar como o usuário: tarefa agendada com
+  `LogonType Interactive` e `RunLevel Highest`.
+- Pendente: assinatura de código (sem ela o SmartScreen avisa) e
+  `mini_installer`.
 
 ## Vídeo / VA-API (performance)
 

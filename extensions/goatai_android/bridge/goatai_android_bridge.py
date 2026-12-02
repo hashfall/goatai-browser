@@ -60,20 +60,34 @@ def log(*args):
 
 # --------------------------------------------------------------------- SDK
 
+IS_WINDOWS = os.name == 'nt'
+
+# No Windows a ponte roda sem console (pythonw); sem esta flag cada adb.exe
+# abriria uma janela de console própria.
+SUBPROCESS_FLAGS = {'creationflags': 0x08000000} if IS_WINDOWS else {}  # CREATE_NO_WINDOW
+
+
 def sdk_root():
     for var in ('ANDROID_HOME', 'ANDROID_SDK_ROOT'):
         path = os.environ.get(var)
         if path and os.path.isdir(path):
             return path
-    path = os.path.expanduser('~/Android/Sdk')
-    return path if os.path.isdir(path) else None
+    candidates = [os.path.expanduser('~/Android/Sdk')]
+    if IS_WINDOWS and os.environ.get('LOCALAPPDATA'):
+        # Padrão do Android Studio e do instalador do Goatai no Windows.
+        candidates.insert(0, os.path.join(os.environ['LOCALAPPDATA'], 'Android', 'Sdk'))
+    for path in candidates:
+        if os.path.isdir(path):
+            return path
+    return None
 
 
 def find_tool(name, subdir):
     root = sdk_root()
+    exe = name + '.exe' if IS_WINDOWS else name
     if root:
-        path = os.path.join(root, subdir, name)
-        if os.access(path, os.X_OK):
+        path = os.path.join(root, subdir, exe)
+        if os.path.isfile(path) and os.access(path, os.X_OK):
             return path
     return shutil.which(name)
 
@@ -86,7 +100,7 @@ async def run(*cmd, timeout=30, stdin=None):
     """Executa um comando; devolve (rc, stdout bytes, stderr str)."""
     proc = await asyncio.create_subprocess_exec(
         *cmd, stdin=asyncio.subprocess.PIPE if stdin is not None else asyncio.subprocess.DEVNULL,
-        stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
+        stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE, **SUBPROCESS_FLAGS)
     try:
         out, err = await asyncio.wait_for(proc.communicate(stdin), timeout)
     except asyncio.TimeoutError:
@@ -299,7 +313,7 @@ class ScrcpySession:
         self.proc = await asyncio.create_subprocess_exec(
             ADB, '-s', self.serial, 'shell', ' '.join(args),
             stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.STDOUT)
+            stderr=asyncio.subprocess.STDOUT, **SUBPROCESS_FLAGS)
         self.tasks.append(asyncio.create_task(self._pump_server_log()))
 
         # O primeiro socket recebe o byte "dummy" (túnel forward). Ordem:
@@ -541,7 +555,8 @@ class Bridge:
                 cmd.append('-no-window')
             self.emulator_proc = await asyncio.create_subprocess_exec(
                 *cmd, stdin=asyncio.subprocess.DEVNULL, stdout=logf, stderr=logf,
-                start_new_session=True)
+                **({'creationflags': 0x08000000 | 0x00000200} if IS_WINDOWS  # + NEW_PROCESS_GROUP
+                   else {'start_new_session': True}))
             logf.close()
             try:
                 # Falha de GPU derruba o emulador logo no início.
