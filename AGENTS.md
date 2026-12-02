@@ -311,6 +311,10 @@ git -C src apply --reverse --check ../branding/patches/goatai-branding.patch
 - Validado: NTP/tema/abas verticais, painel IA (extensão carregada), páginas
   web e fechamento limpo (sem processos órfãos). Copyright do RC usa ano
   literal (o RC do Windows não expande `@LASTCHANGE_YEAR@`).
+- Pacote portátil: `scripts/windows/package.ps1` gera pasta + zip + sha256
+  (runtime, locales en-US/pt-BR/es, as duas extensões e `Goatai.cmd`).
+  Inclui o `<versão>.manifest` SxS (registra `chrome_elf.dll`); sem ele o
+  Windows dá "side-by-side configuration is incorrect".
 - Pendente: painel Android no Windows (a ponte `bridge/goatai_android_bridge.py`
   é stdlib e deve rodar, mas precisa de `adb`/emulador) e instalador
   (`mini_installer`) + assinatura.

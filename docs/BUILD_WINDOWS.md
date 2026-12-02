@@ -58,6 +58,24 @@ o build completo leva horas e gera ~40 GB em `src\out\Release`.
 > `goatai.exe` foi feito só no Linux, para não quebrar chrome_elf/instalador).
 > O produto, ícone, strings e janela são **Goatai**.
 
+## Pacote portátil
+
+```powershell
+.\scripts\windows\package.ps1 -OutDir E:\Downloads
+```
+
+- Gera `Goatai-<versão>-win64\`, o `.zip` e o `.sha256` (usa 7-Zip se
+  estiver instalado; senão `Compress-Archive`).
+- Inclui o runtime (chrome.dll, paks, locales en-US/pt-BR/es,
+  ANGLE/DXC/SwiftShader), as duas extensões unpacked, `Goatai.cmd`
+  (perfil em `%LOCALAPPDATA%\Goatai\profile`) e `README.txt`.
+- **`<versão>.manifest` é obrigatório**: ele registra `chrome_elf.dll` como
+  assembly SxS; sem ele o Windows falha com "side-by-side configuration is
+  incorrect". O script copia todos os `*.manifest` da raiz do build.
+- Não é instalador e não leva PDB/objetos (o pacote fica ~430 MB, ~190 MB
+  zipado).
+
+
 ## Revisão e patch
 
 - Revisão do Chromium: `windows/CHROMIUM_REVISION`
