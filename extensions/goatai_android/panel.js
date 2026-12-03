@@ -537,6 +537,100 @@ stage.addEventListener('drop', (e) => {
 window.addEventListener('dragover', (e) => e.preventDefault());
 window.addEventListener('drop', (e) => e.preventDefault());
 
+// --------------------------------------------------- ajustes do emulador
+// CPU, RAM e armazenamento do AVD (config.ini). VRAM não existe como ajuste:
+// com -gpu host o Android usa a GPU do computador diretamente.
+
+const settings = $('settings');
+let settingsConfig = null;
+
+function formatRam(mb) {
+  if (mb < 1024) return `${mb} MB`;
+  const gb = mb / 1024;
+  return `${Number.isInteger(gb) ? gb : gb.toFixed(1)} GB`;
+}
+
+function updateSettingsOutputs() {
+  $('out-cores').textContent = $('set-cores').value;
+  $('out-ram').textContent = formatRam(Number($('set-ram').value));
+  const shrinking = settingsConfig && Number($('set-data').value) < settingsConfig.data_gb;
+  $('wipe-row').hidden = !shrinking;
+  if (!shrinking) $('set-wipe').checked = false;
+}
+
+['set-cores', 'set-ram', 'set-data'].forEach((id) => $(id).addEventListener('input', updateSettingsOutputs));
+
+async function openSettings() {
+  $('settings-error').hidden = true;
+  try {
+    const avdSelect = $('avd');
+    const args = !avdSelect.hidden && avdSelect.value ? {avd: avdSelect.value} : {};
+    const c = await bridge.call('avd_config', args);
+    settingsConfig = c;
+    $('settings-avd').textContent = `Emulador: ${c.avd}` +
+        (c.running ? ' (ligado: será reiniciado ao salvar)' : '');
+    const cores = $('set-cores');
+    cores.max = c.host.max_cores || c.host.cores;
+    cores.value = c.cores;
+    const ram = $('set-ram');
+    ram.max = Math.max(1024, c.host.max_ram_mb - (c.host.max_ram_mb % 512));
+    ram.value = Math.min(c.ram_mb, Number(ram.max));
+    $('set-data').value = c.data_gb;
+    $('set-wipe').checked = false;
+    $('settings-host').textContent = `Este computador: ${c.host.cores} CPUs ` +
+        `(o emulador usa no máximo ${c.host.max_cores || 6}), ` +
+        `${formatRam(c.host.ram_mb)} de RAM` +
+        (c.host.free_disk_gb != null ? `, ${c.host.free_disk_gb} GB livres em disco.` : '.');
+    updateSettingsOutputs();
+    settings.hidden = false;
+  } catch (e) {
+    showToast(`Ajustes indisponíveis: ${e.message}`, {error: true});
+  }
+}
+
+$('settings-btn').addEventListener('click', openSettings);
+$('settings-cancel').addEventListener('click', () => {
+  settings.hidden = true;
+});
+
+$('settings-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const c = settingsConfig;
+  if (!c) return;
+  const args = {
+    avd: c.avd,
+    cores: Number($('set-cores').value),
+    ram_mb: Number($('set-ram').value),
+    data_gb: Number($('set-data').value),
+    wipe: $('set-wipe').checked,
+  };
+  if (args.wipe && !confirm('Apagar todos os dados do Android (apps, fotos, contas)? ' +
+      'Isso não pode ser desfeito.')) {
+    return;
+  }
+  $('settings-save').disabled = true;
+  try {
+    await bridge.call('avd_config_set', args);
+    settings.hidden = true;
+    if (c.running) {
+      showToast('Ajustes salvos. Reiniciando o emulador…', {sticky: true});
+      state.streaming = false;
+      resetDecoder();
+      await bridge.call('restart_emulator', {avd: c.avd}, 180000);
+      showToast('Emulador reiniciando com os novos ajustes.');
+      refreshStatus();
+    } else {
+      showToast('Ajustes salvos. Valem quando o emulador for ligado.');
+    }
+  } catch (err) {
+    $('settings-error').textContent = err.message;
+    $('settings-error').hidden = false;
+    settings.hidden = false;
+  } finally {
+    $('settings-save').disabled = false;
+  }
+});
+
 // ------------------------------------------------------------- conexão
 
 async function connect() {

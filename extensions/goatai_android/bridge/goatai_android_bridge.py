@@ -146,6 +146,90 @@ def scrcpy_server_path():
     return dest
 
 
+# ------------------------------------------------------------------- AVDs
+
+def avd_home():
+    if os.environ.get('ANDROID_AVD_HOME'):
+        return os.environ['ANDROID_AVD_HOME']
+    base = os.environ.get('ANDROID_USER_HOME') or os.path.join(os.path.expanduser('~'), '.android')
+    return os.path.join(base, 'avd')
+
+
+def avd_dir(name):
+    """Pasta do AVD (o <nome>.ini pode apontar para outro lugar)."""
+    ini = os.path.join(avd_home(), f'{name}.ini')
+    if os.path.isfile(ini):
+        for line in open(ini, encoding='utf-8', errors='replace'):
+            if line.startswith('path='):
+                path = line.split('=', 1)[1].strip()
+                if os.path.isdir(path):
+                    return path
+    return os.path.join(avd_home(), f'{name}.avd')
+
+
+def read_ini(path):
+    values = {}
+    if os.path.isfile(path):
+        for line in open(path, encoding='utf-8', errors='replace'):
+            if '=' in line and not line.lstrip().startswith('#'):
+                k, v = line.split('=', 1)
+                values[k.strip()] = v.strip()
+    return values
+
+
+def update_ini(path, updates):
+    """Troca/insere chaves mantendo o resto do arquivo como está."""
+    lines = open(path, encoding='utf-8', errors='replace').read().splitlines() \
+        if os.path.isfile(path) else []
+    done = set()
+    for i, line in enumerate(lines):
+        key = line.split('=', 1)[0].strip() if '=' in line else None
+        if key in updates:
+            lines[i] = f'{key}={updates[key]}'
+            done.add(key)
+    lines += [f'{k}={v}' for k, v in updates.items() if k not in done]
+    with open(path, 'w', encoding='utf-8', newline='\n') as f:
+        f.write('\n'.join(lines) + '\n')
+
+
+def parse_size_mb(value, default_mb):
+    """'6G', '6144M', '2048', '800MB', bytes → MB."""
+    m = re.fullmatch(r'\s*(\d+(?:\.\d+)?)\s*([KMGT]?)B?\s*', str(value or ''), re.I)
+    if not m:
+        return default_mb
+    n, unit = float(m.group(1)), m.group(2).upper()
+    if unit == '' and n > 1 << 20:  # sem unidade e grande: bytes
+        return int(n / (1 << 20))
+    return int(n * {'': 1, 'K': 1 / 1024, 'M': 1, 'G': 1024, 'T': 1024 * 1024}[unit])
+
+
+def host_memory_mb():
+    try:
+        if IS_WINDOWS:
+            import ctypes
+
+            class MemoryStatus(ctypes.Structure):
+                _fields_ = [('dwLength', ctypes.c_ulong), ('dwMemoryLoad', ctypes.c_ulong),
+                            ('ullTotalPhys', ctypes.c_ulonglong), ('ullAvailPhys', ctypes.c_ulonglong),
+                            ('ullTotalPageFile', ctypes.c_ulonglong), ('ullAvailPageFile', ctypes.c_ulonglong),
+                            ('ullTotalVirtual', ctypes.c_ulonglong), ('ullAvailVirtual', ctypes.c_ulonglong),
+                            ('ullAvailExtendedVirtual', ctypes.c_ulonglong)]
+            st = MemoryStatus()
+            st.dwLength = ctypes.sizeof(st)
+            ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(st))
+            return int(st.ullTotalPhys >> 20)
+        return int(os.sysconf('SC_PAGE_SIZE') * os.sysconf('SC_PHYS_PAGES') >> 20)
+    except (OSError, ValueError, AttributeError):
+        return 8192
+
+
+EMULATOR_MAX_CORES = 6
+
+
+def wipe_flag(name):
+    return os.path.join(DATA_DIR, f'wipe-{name}')
+
+
 def sha256_file(path):
     h = hashlib.sha256()
     with open(path, 'rb') as f:
@@ -551,6 +635,11 @@ class Bridge:
             logf.write(f'\n=== {time.strftime("%F %T")} AVD {avd}, -gpu {gpu}\n'.encode())
             logf.flush()
             cmd = [EMULATOR, '-avd', avd, '-no-audio', '-no-boot-anim', '-gpu', gpu]
+            if os.path.exists(wipe_flag(avd)):
+                # O usuário diminuiu o armazenamento e aceitou apagar os dados.
+                cmd.append('-wipe-data')
+                os.remove(wipe_flag(avd))
+                log(f'{avd}: apagando os dados (armazenamento reduzido)')
             if headless:
                 cmd.append('-no-window')
             self.emulator_proc = await asyncio.create_subprocess_exec(
@@ -592,6 +681,94 @@ class Bridge:
         finally:
             self.booting = False
             await self.broadcast_status()
+
+    # -------------------------------------------------------- ajustes do AVD
+
+    async def running_avd(self):
+        """Nome do AVD do emulador em uso (adb emu avd name), se houver."""
+        serial = await self.pick_serial() if ADB else None
+        if serial and serial.startswith('emulator-'):
+            out = await adb(serial, 'emu', 'avd', 'name', check=False, timeout=10)
+            name = out.decode(errors='replace').strip().splitlines()
+            if name and name[0].strip() and name[0].strip() != 'OK':
+                return name[0].strip()
+        return None
+
+    async def avd_config(self, avd=None):
+        avds = await self.list_avds()
+        running = await self.running_avd()
+        name = avd or running or (avds[0] if avds else None)
+        if not name or name not in avds:
+            raise RuntimeError('nenhum AVD encontrado' if not avds else f'AVD desconhecido: {name}')
+        cfg = read_ini(os.path.join(avd_dir(name), 'config.ini'))
+        host_ram = host_memory_mb()
+        return {
+            'avd': name, 'avds': avds, 'running': name == running,
+            'cores': min(int(cfg.get('hw.cpu.ncore') or 2), EMULATOR_MAX_CORES),
+            'ram_mb': parse_size_mb(cfg.get('hw.ramSize'), 2048),
+            'data_gb': round(parse_size_mb(cfg.get('disk.dataPartition.size'), 6144) / 1024, 1),
+            'wipe_pending': os.path.exists(wipe_flag(name)),
+            'host': {
+                'cores': os.cpu_count() or 4,
+                # O emulador ignora acima de 6 ("does not support more than 6 cores").
+                'max_cores': min(os.cpu_count() or 4, EMULATOR_MAX_CORES),
+                'ram_mb': host_ram,
+                # Deixa ao menos 4 GB (ou metade, em máquinas pequenas) para o sistema.
+                'max_ram_mb': max(1024, min(host_ram - 4096, int(host_ram * 0.75))),
+                'free_disk_gb': round(shutil.disk_usage(avd_dir(name)).free / (1 << 30), 1)
+                if os.path.isdir(avd_dir(name)) else None,
+            },
+        }
+
+    async def set_avd_config(self, args):
+        current = await self.avd_config(args.get('avd'))
+        host = current['host']
+        name = current['avd']
+        cores = int(args.get('cores', current['cores']))
+        ram_mb = int(args.get('ram_mb', current['ram_mb']))
+        data_gb = float(args.get('data_gb', current['data_gb']))
+        wipe = bool(args.get('wipe'))
+        if not 1 <= cores <= host['max_cores']:
+            raise RuntimeError(f'CPUs deve ficar entre 1 e {host["max_cores"]}')
+        if not 1024 <= ram_mb <= host['max_ram_mb']:
+            raise RuntimeError(f'RAM deve ficar entre 1024 e {host["max_ram_mb"]} MB')
+        if not 2 <= data_gb <= 512:
+            raise RuntimeError('armazenamento deve ficar entre 2 e 512 GB')
+        grow_gb = data_gb - current['data_gb']
+        if host.get('free_disk_gb') is not None and grow_gb > host['free_disk_gb'] - 2:
+            raise RuntimeError(f'pouco espaço em disco ({host["free_disk_gb"]} GB livres)')
+        if data_gb < current['data_gb'] and not wipe:
+            raise RuntimeError('para diminuir o armazenamento é preciso apagar os dados do Android')
+        update_ini(os.path.join(avd_dir(name), 'config.ini'), {
+            'hw.cpu.ncore': str(cores),
+            'hw.ramSize': str(ram_mb),
+            'disk.dataPartition.size': f'{data_gb:g}G',
+        })
+        if wipe:
+            os.makedirs(DATA_DIR, exist_ok=True)
+            open(wipe_flag(name), 'w').close()
+        log(f'{name}: {cores} CPUs, {ram_mb} MB de RAM, {data_gb:g} GB'
+            + (' (dados serão apagados)' if wipe else ''))
+        self.avd_cache = None
+        return {**await self.avd_config(name), 'saved': True}
+
+    async def restart_emulator(self, avd=None):
+        name = avd or await self.running_avd()
+        if not name:
+            raise RuntimeError('nenhum emulador em uso para reiniciar')
+        await self.stop_emulator()
+        # Espera o emulador sair de fato antes de religar.
+        for _ in range(30):
+            if not any(d['serial'].startswith('emulator-') for d in await self.devices()):
+                break
+            await asyncio.sleep(1)
+        if self.emulator_proc and self.emulator_proc.returncode is None:
+            try:
+                await asyncio.wait_for(self.emulator_proc.wait(), 20)
+            except asyncio.TimeoutError:
+                pass
+        self.emulator_proc = None
+        return await self.start_emulator(name)
 
     async def stop_emulator(self):
         serial = await self.pick_serial()
@@ -1045,6 +1222,12 @@ class Bridge:
             return await self.status()
         if cmd == 'start_emulator':
             return await self.start_emulator(str(args.get('avd', '')), args.get('headless', True))
+        if cmd == 'avd_config':
+            return await self.avd_config(args.get('avd'))
+        if cmd == 'avd_config_set':
+            return await self.set_avd_config(args)
+        if cmd == 'restart_emulator':
+            return await self.restart_emulator(args.get('avd'))
         if cmd == 'stop_emulator':
             return await self.stop_emulator()
         if cmd == 'select_device':

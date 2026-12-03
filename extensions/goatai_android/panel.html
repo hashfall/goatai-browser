@@ -13,7 +13,49 @@
     <select id="avd" title="AVD do emulador" hidden></select>
     <button id="power-emu" class="small" hidden>Ligar</button>
     <span id="info"></span>
+    <button id="settings-btn" class="icon" title="Ajustes do emulador (CPU, RAM, armazenamento)" aria-label="Ajustes do emulador">⚙</button>
   </header>
+
+  <div id="settings" hidden>
+    <form id="settings-form">
+      <h2>Ajustes do emulador</h2>
+      <p id="settings-avd" class="muted"></p>
+
+      <label class="row">
+        <span>CPUs</span>
+        <input id="set-cores" type="range" min="1" max="4" step="1">
+        <output id="out-cores"></output>
+      </label>
+
+      <label class="row">
+        <span>RAM</span>
+        <input id="set-ram" type="range" min="1024" max="4096" step="512">
+        <output id="out-ram"></output>
+      </label>
+
+      <label class="row">
+        <span>Armazenamento</span>
+        <input id="set-data" type="number" min="2" max="512" step="1">
+        <output>GB</output>
+      </label>
+
+      <label class="check" id="wipe-row" hidden>
+        <input id="set-wipe" type="checkbox">
+        <span>Apagar todos os dados do Android (necessário para diminuir o armazenamento)</span>
+      </label>
+
+      <p class="muted" id="settings-host"></p>
+      <p class="muted">VRAM não é ajustável: com aceleração por GPU o Android usa a placa de
+        vídeo do computador diretamente. As mudanças valem no próximo boot (que será
+        um boot completo, sem o snapshot rápido).</p>
+      <p id="settings-error" class="error" hidden></p>
+
+      <div class="actions">
+        <button type="button" id="settings-cancel">Cancelar</button>
+        <button type="submit" id="settings-save" class="primary">Salvar</button>
+      </div>
+    </form>
+  </div>
 
   <main id="stage">
     <canvas id="screen" tabindex="0"></canvas>

@@ -257,6 +257,17 @@ git -C src apply --reverse --check ../branding/patches/goatai-branding.patch
   temporário mantém a extensão, senão o adb recusa); outros →
   `/sdcard/Download/` + indexação no MediaStore (SCAN_FILE do scrcpy ou
   broadcast), então fotos/vídeos aparecem na galeria.
+- **Ajustes do emulador (⚙ no painel)**: CPUs, RAM e armazenamento do AVD
+  (`hw.cpu.ncore`, `hw.ramSize`, `disk.dataPartition.size` no `config.ini`,
+  achado pelo `path=` do `<nome>.ini`: um AVD renomeado no Android Studio
+  mantém a pasta antiga). Comandos da ponte `avd_config`, `avd_config_set` e
+  `restart_emulator`. Limites: CPUs até **6** (o emulador ignora acima:
+  "does not support more than 6 cores"), RAM até 75% da máquina (deixando ≥4
+  GB), armazenamento 2–512 GB; diminuir exige "apagar dados" (flag em
+  `~/.local/share/goatai/android/wipe-<avd>` → `-wipe-data` no próximo boot).
+  Com o emulador ligado, salvar reinicia. VRAM não é ajustável (`-gpu host`
+  usa a GPU do computador). Mudar o hardware invalida o snapshot rápido
+  (próximo boot é completo).
 - `--parent-pid <pid>` na ponte: vigia outro processo (útil para trocar a
   ponte de um navegador já aberto sem reiniciá-lo).
 - Teste: `--goatai-open-android` (e `--goatai-open-chat`) abrem o dock no

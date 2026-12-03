@@ -207,3 +207,96 @@ button.danger {
 #toast.error {
   border-color: var(--magenta);
 }
+
+button.icon {
+  padding: 2px 7px;
+  font-size: 14px;
+  line-height: 1;
+}
+
+#settings {
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 44px 10px 10px;
+  background: rgba(10, 4, 32, 0.85);
+}
+
+#settings[hidden] {
+  display: none;
+}
+
+#settings-form {
+  width: 100%;
+  max-width: 360px;
+  background: var(--navy-2);
+  border: 1px solid var(--cyan);
+  box-shadow: 0 0 16px rgba(5, 217, 232, 0.35);
+  padding: 14px 14px 12px;
+}
+
+#settings-form h2 {
+  margin: 0 0 4px;
+  font-size: 14px;
+  color: var(--cyan);
+}
+
+#settings-form .row {
+  display: grid;
+  grid-template-columns: 96px 1fr 70px;
+  align-items: center;
+  gap: 8px;
+  margin: 10px 0;
+}
+
+#settings-form input[type="range"] {
+  accent-color: var(--magenta);
+}
+
+#settings-form input[type="number"] {
+  background: var(--navy);
+  color: var(--text);
+  border: 1px solid rgba(5, 217, 232, 0.5);
+  padding: 3px 6px;
+  font: inherit;
+}
+
+#settings-form output {
+  color: var(--cyan);
+  text-align: right;
+}
+
+#settings-form .check {
+  display: flex;
+  gap: 6px;
+  align-items: flex-start;
+  margin: 8px 0;
+}
+
+#settings-form .muted {
+  color: var(--muted);
+  margin: 8px 0;
+}
+
+#settings-form .error {
+  color: var(--magenta);
+  margin: 8px 0;
+}
+
+#settings-form .actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+#settings-form button.primary {
+  border-color: var(--magenta);
+}
+
+#settings-form [hidden] {
+  display: none;
+}
