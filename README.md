@@ -1,6 +1,6 @@
 # GoatAI Browser
 
-**Versão atual: v0.7.3** — Chromium 160.0.8187.0
+**Versão atual: v0.7.4** — Chromium 160.0.8187.0
 
 Navegador baseado no Chromium (upstream, sem histórico), com branding Goatai,
 tema retrô vaporwave (cantos retos, bordas neon), abas verticais e
@@ -8,8 +8,22 @@ folders de pins com perfis de cor.
 
 ## Versão
 
-- `VERSION` / tag git `v0.7.3`
+- `VERSION` / tag git `v0.7.4`
 - Commit de referência: o commit imediatamente anterior à tag
+
+### v0.7.4
+
+- **Pastas de pins**: os links dentro de uma pasta podem ser **reordenados
+  arrastando** no dropdown (linha ciano mostra onde vão cair); os
+  **favicons ficam salvos** no próprio pin no primeiro acesso (aparecem
+  mesmo se o site redireciona ou o histórico é limpo); o painel de abas
+  **fica expandido** enquanto o dropdown da pasta estiver aberto.
+- **Goatai Android**: botão ⚙ no painel para ajustar CPUs (até 6), RAM e
+  armazenamento do emulador; com ele ligado, salvar reinicia.
+- **Windows**: instalador próprio (`build-installer.ps1`, Inno Setup) que
+  instala o Goatai, prepara o Android SDK + o emulador `Goatai_Phone` com o
+  adb no PATH e abre um guia de chaves de API e do AGENTS.md
+  (`docs/BUILD_WINDOWS.md` → "Instalador").
 
 ### v0.7.3
 

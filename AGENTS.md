@@ -9,7 +9,7 @@ redescobrir o contexto.
   com identidade própria, tema retrô vaporwave, abas verticais, folders de
   pins, painel de IA e auto-hide da toolbar.
 - Repositório: `https://github.com/hashfall/goatai-browser` (privado).
-- Versão atual: **0.7.3** (`VERSION`), tag `v0.7.3`.
+- Versão atual: **0.7.4** (`VERSION`), tag `v0.7.4`.
 - Revisão do Chromium: `53b8c80407` (`windows/CHROMIUM_REVISION`).
 - Commits do projeto: identidade `Goatai <dev@goatai.local>` via
   `git -c user.name=Goatai -c user.email=dev@goatai.local commit`.
@@ -94,7 +94,7 @@ git -C src apply --reverse --check ../branding/patches/goatai-branding.patch
   esquecemos isso uma vez; o patch ficou sem o drag chip).
 - Versão: `VERSION` + tag anotada + release (`gh release create`), com
   changelog no README. Tags existentes: v0.1.0, v0.1.1, v0.2.0, v0.2.1,
-  v0.3.0, v0.4.0, v0.5.0–v0.5.4, v0.6.x, v0.7.0, v0.7.1, v0.7.2, v0.7.3.
+  v0.3.0, v0.4.0, v0.5.0–v0.5.4, v0.6.x, v0.7.0, v0.7.1, v0.7.2, v0.7.3, v0.7.4.
 - Commits no repo raiz; `src/` nunca é commitado.
 
 ## Funcionalidades implementadas
@@ -131,6 +131,29 @@ git -C src apply --reverse --check ../branding/patches/goatai-branding.patch
 - Reordenar folders: arraste um folder sobre outro (lado esquerdo insere
   antes, direito depois). Implementado em `GoataiFolderTile::GetDropCallback`
   + `BookmarkModel::Move`.
+- Reordenar **links dentro do folder**: no dropdown (`FolderPinList` +
+  `FolderPinRow`), segurar e arrastar uma linha mostra uma linha ciano no
+  ponto de inserção; ao soltar, `BookmarkModel::Move` no folder e as linhas
+  são reordenadas sem fechar o dropdown (arrasto interno por eventos de
+  mouse, sem DnD do sistema). Clique simples continua abrindo o link.
+- Com o dropdown de um folder aberto, o painel de abas **fica expandido**
+  (senão, com expand-on-hover, recolhia quando o mouse ia para o popup):
+  `SetFolderPopupOpen()` segura um `kKeepExpanded` lock na própria barra
+  (`popup_lock_`), solto quando o popup fecha e no `OnWidgetDestroying` da
+  janela (o lock guarda `raw_ptr` para a região das abas; não deixar no
+  popup, que pode sobreviver à região).
+- **Favicons persistentes nos pins**: o favicon fica salvo na meta info do
+  pin (`goatai.favicon` = `"<escala>:<PNG base64>"`, guarda o 2x se houver),
+  então aparece mesmo se o site redireciona (o banco de favicons indexa a URL
+  final, não a do pin) ou se o histórico for limpo. Fontes: a aba aberta pelo
+  pin (`GoataiPinFaviconWatcher`, `FaviconDriverObserver`; só o **primeiro**
+  ícone, porque sites como o WhatsApp trocam o ícone com contadores) e o
+  `BookmarkNodeFaviconChanged` do modelo. Leitura via
+  `VerticalTabStripFolderBar::GetPinFavicon()` (modelo → meta, com cache).
+- `src/` local precisa estar igual ao patch do repo antes de regerar o patch
+  no Linux: o patch tem trechos só do Windows (`chromium{,_doc}.ico`) que o
+  `src/` do Linux não tem; ao regerar, preservar esses trechos (e os blocos
+  binários dos PNGs, que mudam de codificação à toa) do patch atual.
 - Sidebar collapsed: o folder bar mostra **1 ícone por linha** que os folders
   ocupariam expandidos (2 rows → 2 ícones, etc.), usando a largura uncollapsed
   para calcular `per_row`.

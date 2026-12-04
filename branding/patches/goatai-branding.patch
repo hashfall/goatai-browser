@@ -23238,7 +23238,7 @@ index aaa4eb7779..7f897a0865 100644
            NtpCustomBackgroundServiceFactory::GetForProfile(
                browser->GetProfile()),
 diff --git a/chrome/browser/ui/views/frame/BUILD.gn b/chrome/browser/ui/views/frame/BUILD.gn
-index fac2f4211e..30499f76cd 100644
+index fac2f4211e..4bbcfdc942 100644
 --- a/chrome/browser/ui/views/frame/BUILD.gn
 +++ b/chrome/browser/ui/views/frame/BUILD.gn
 @@ -532,7 +532,13 @@ source_set("horizontal_tab_strip_region_view") {
@@ -23282,12 +23282,13 @@ index fac2f4211e..30499f76cd 100644
      "//chrome/browser/ui:ui_features",
      "//chrome/browser/ui/actions:actions_headers",
      "//chrome/browser/ui/browser_window",
-@@ -572,7 +583,13 @@ source_set("vertical_tab_strip_region_view") {
+@@ -572,9 +583,17 @@ source_set("vertical_tab_strip_region_view") {
      "//chrome/browser/ui/views/tabs/common:impl",
      "//chrome/browser/ui/views/tabs/organizer",
      "//chrome/browser/ui/web_applications",
 +    "//components/bookmarks/browser",
 +    "//components/favicon/content",
++    "//components/favicon/core",
 +    "//components/vector_icons",
 +    "//content/public/browser",
 +    "//ui/base/clipboard",
@@ -23295,8 +23296,11 @@ index fac2f4211e..30499f76cd 100644
 +    "//ui/color",
      "//ui/compositor",
      "//ui/display",
++    "//ui/gfx/codec",
    ]
-@@ -756,7 +773,11 @@ source_set("browser_view_header") {
+ }
+ 
+@@ -756,7 +775,11 @@ source_set("browser_view_header") {
  }
  
  source_set("browser_view") {
@@ -24211,10 +24215,10 @@ index 0000000000..c2bd8d6b5f
 +#endif  // CHROME_BROWSER_UI_VIEWS_FRAME_TOOLBAR_AUTO_HIDE_H_
 diff --git a/chrome/browser/ui/views/frame/vertical_tab_strip_folder_bar.cc b/chrome/browser/ui/views/frame/vertical_tab_strip_folder_bar.cc
 new file mode 100644
-index 0000000000..316daf9d32
+index 0000000000..e507adf945
 --- /dev/null
 +++ b/chrome/browser/ui/views/frame/vertical_tab_strip_folder_bar.cc
-@@ -0,0 +1,1483 @@
+@@ -0,0 +1,1848 @@
 +// Copyright 2026 Goatai. All rights reserved.
 +// Use of this source code is governed by a BSD-style license.
 +
@@ -24231,7 +24235,9 @@ index 0000000000..316daf9d32
 +#include <utility>
 +#include <vector>
 +
++#include "base/base64.h"
 +#include "base/functional/bind.h"
++#include "base/scoped_observation.h"
 +#include "base/hash/hash.h"
 +#include "base/location.h"
 +#include "base/strings/string_number_conversions.h"
@@ -24247,7 +24253,14 @@ index 0000000000..316daf9d32
 +#include "components/bookmarks/browser/bookmark_model.h"
 +#include "components/bookmarks/browser/bookmark_node.h"
 +#include "components/bookmarks/browser/bookmark_node_data.h"
++#include "components/bookmarks/browser/bookmark_utils.h"
 +#include "components/bookmarks/common/bookmark_metrics.h"
++#include "components/favicon/content/content_favicon_driver.h"
++#include "components/favicon/core/favicon_driver_observer.h"
++#include "content/public/browser/web_contents_observer.h"
++#include "third_party/skia/include/core/SkBitmap.h"
++#include "ui/gfx/codec/png_codec.h"
++#include "ui/gfx/image/image_skia_rep.h"
 +#include "content/public/browser/web_contents.h"
 +#include "cc/paint/paint_flags.h"
 +#include "content/public/browser/page_navigator.h"
@@ -24261,6 +24274,8 @@ index 0000000000..316daf9d32
 +#include "ui/menus/simple_menu_model.h"
 +#include "ui/color/color_id.h"
 +#include "ui/color/color_provider.h"
++#include "ui/base/metadata/metadata_header_macros.h"
++#include "ui/base/metadata/metadata_impl_macros.h"
 +#include "ui/base/models/image_model.h"
 +#include "ui/gfx/canvas.h"
 +#include "ui/gfx/color_palette.h"
@@ -24296,6 +24311,42 @@ index 0000000000..316daf9d32
 +constexpr int kIconSize = 20;
 +constexpr char16_t kRootFolderName[] = u"Goatai Pins";
 +constexpr char kFolderColorMetaKey[] = "goatai.color";
++// Favicon salvo no pin ("<escala>:<PNG em base64>"), para aparecer sempre,
++// mesmo se o site redirecionar ou o histórico for limpo.
++constexpr char kPinFaviconMetaKey[] = "goatai.favicon";
++
++std::string EncodePinFavicon(const gfx::Image& image) {
++  if (image.IsEmpty()) {
++    return std::string();
++  }
++  const gfx::ImageSkia skia = image.AsImageSkia();
++  // Guarda a versão 2x quando existe (fica nítida em telas HiDPI).
++  const float scale = skia.HasRepresentation(2.0f) ? 2.0f : 1.0f;
++  const SkBitmap& bitmap = skia.GetRepresentation(scale).GetBitmap();
++  std::optional<std::vector<uint8_t>> png =
++      gfx::PNGCodec::EncodeBGRASkBitmap(bitmap, /*discard_transparency=*/false);
++  if (!png || png->empty()) {
++    return std::string();
++  }
++  return (scale == 2.0f ? "2:" : "1:") + base::Base64Encode(*png);
++}
++
++gfx::Image DecodePinFavicon(const std::string& value) {
++  if (value.size() < 3 || value[1] != ':') {
++    return gfx::Image();
++  }
++  const float scale = value[0] == '2' ? 2.0f : 1.0f;
++  std::optional<std::vector<uint8_t>> png =
++      base::Base64Decode(std::string_view(value).substr(2));
++  if (!png) {
++    return gfx::Image();
++  }
++  SkBitmap bitmap = gfx::PNGCodec::Decode(*png);
++  if (bitmap.isNull()) {
++    return gfx::Image();
++  }
++  return gfx::Image(gfx::ImageSkia(gfx::ImageSkiaRep(bitmap, scale)));
++}
 +
 +struct GoataiFolderColor {
 +  tab_groups::TabGroupColorId id;
@@ -24402,11 +24453,20 @@ index 0000000000..316daf9d32
 +  return node->is_folder() ? node->GetTitle() : node->GetTitle();
 +}
 +
-+// Linha de um pin dentro do dropdown do folder.
++class FolderPinList;
++
++// Linha de um pin dentro do dropdown do folder. Clique abre o link; segurar e
++// arrastar reordena os pins dentro do folder.
 +class FolderPinRow : public views::View {
++  METADATA_HEADER(FolderPinRow, views::View)
++
 + public:
-+  FolderPinRow(VerticalTabStripFolderBar* bar, const BookmarkNode* node)
-+      : bar_(bar), node_(node) {
++  enum class Indicator { kNone, kAbove, kBelow };
++
++  FolderPinRow(VerticalTabStripFolderBar* bar,
++               FolderPinList* list,
++               const BookmarkNode* node)
++      : bar_(bar), list_(list), node_(node) {
 +    SetLayoutManager(std::make_unique<views::BoxLayout>(
 +        views::BoxLayout::Orientation::kHorizontal,
 +        gfx::Insets::VH(4, 6), 8));
@@ -24414,7 +24474,7 @@ index 0000000000..316daf9d32
 +    SetNotifyEnterExitOnChild(true);
 +
 +    views::ImageView* icon = AddChildView(std::make_unique<views::ImageView>());
-+    const gfx::Image& favicon = bar_->model()->GetFavicon(node_);
++    const gfx::Image favicon = bar_->GetPinFavicon(node_);
 +    if (!favicon.IsEmpty()) {
 +      icon->SetImage(ui::ImageModel::FromImage(favicon));
 +    } else {
@@ -24445,6 +24505,22 @@ index 0000000000..316daf9d32
 +    remove->SetAccessibleName(u"Remove pin");
 +  }
 +
++  const BookmarkNode* node() const { return node_; }
++
++  void SetIndicator(Indicator indicator) {
++    if (indicator_ != indicator) {
++      indicator_ = indicator;
++      SchedulePaint();
++    }
++  }
++
++  void SetDragging(bool dragging) {
++    if (dragging_ != dragging) {
++      dragging_ = dragging;
++      SchedulePaint();
++    }
++  }
++
 +  void OnMouseEntered(const ui::MouseEvent& event) override {
 +    hovered_ = true;
 +    SchedulePaint();
@@ -24453,29 +24529,23 @@ index 0000000000..316daf9d32
 +    hovered_ = false;
 +    SchedulePaint();
 +  }
-+  bool OnMousePressed(const ui::MouseEvent& event) override {
-+    if (!event.IsOnlyLeftMouseButton()) {
-+      return false;
-+    }
-+    pressed_ = true;
-+    return true;
-+  }
-+  void OnMouseReleased(const ui::MouseEvent& event) override {
-+    if (pressed_ && event.IsOnlyLeftMouseButton() &&
-+        HitTestPoint(event.location())) {
-+      bar_->OpenBookmark(node_);
-+      if (GetWidget()) {
-+        GetWidget()->Close();
-+      }
-+    }
-+    pressed_ = false;
-+  }
++  bool OnMousePressed(const ui::MouseEvent& event) override;
++  bool OnMouseDragged(const ui::MouseEvent& event) override;
++  void OnMouseReleased(const ui::MouseEvent& event) override;
++  void OnMouseCaptureLost() override;
++
 +  void OnPaint(gfx::Canvas* canvas) override {
-+    if (hovered_) {
++    if (hovered_ || dragging_) {
 +      cc::PaintFlags flags;
 +      flags.setAntiAlias(true);
-+      flags.setColor(SkColorSetA(SK_ColorWHITE, 0x1F));
++      flags.setColor(SkColorSetA(SK_ColorWHITE, dragging_ ? 0x33 : 0x1F));
 +      canvas->DrawRect(GetLocalBounds(), flags);
++    }
++    if (indicator_ != Indicator::kNone) {
++      // Linha ciano mostrando onde o pin arrastado vai cair.
++      const int y = indicator_ == Indicator::kAbove ? 0 : height() - 2;
++      canvas->FillRect(gfx::Rect(0, y, width(), 2),
++                       SkColorSetRGB(0x05, 0xD9, 0xE8));
 +    }
 +  }
 +
@@ -24488,17 +24558,178 @@ index 0000000000..316daf9d32
 +  }
 +
 +  raw_ptr<VerticalTabStripFolderBar> bar_;
++  raw_ptr<FolderPinList> list_;
 +  raw_ptr<const BookmarkNode> node_;
 +  bool hovered_ = false;
 +  bool pressed_ = false;
++  bool dragging_ = false;
++  gfx::Point press_point_;
++  Indicator indicator_ = Indicator::kNone;
 +};
++
++// Lista de pins do dropdown: controla o arrastar para reordenar.
++class FolderPinList : public views::View {
++  METADATA_HEADER(FolderPinList, views::View)
++
++ public:
++  FolderPinList(VerticalTabStripFolderBar* bar, const BookmarkNode* folder)
++      : bar_(bar), folder_(folder) {
++    SetLayoutManager(std::make_unique<views::BoxLayout>(
++        views::BoxLayout::Orientation::kVertical, gfx::Insets(), 2));
++    for (const auto& child : folder->children()) {
++      if (child->is_url()) {
++        rows_.push_back(AddChildView(
++            std::make_unique<FolderPinRow>(bar, this, child.get())));
++      }
++    }
++  }
++
++  size_t row_count() const { return rows_.size(); }
++
++  void DragUpdate(FolderPinRow* dragged, const gfx::Point& point_in_row) {
++    gfx::Point point = point_in_row;
++    views::View::ConvertPointToTarget(dragged, this, &point);
++    drop_index_ = DropIndexForY(point.y());
++    dragged->SetDragging(true);
++    for (size_t i = 0; i < rows_.size(); ++i) {
++      FolderPinRow::Indicator indicator = FolderPinRow::Indicator::kNone;
++      if (IsNoOp(dragged)) {
++        indicator = FolderPinRow::Indicator::kNone;
++      } else if (i == drop_index_) {
++        indicator = FolderPinRow::Indicator::kAbove;
++      } else if (drop_index_ == rows_.size() && i + 1 == rows_.size()) {
++        indicator = FolderPinRow::Indicator::kBelow;
++      }
++      rows_[i]->SetIndicator(indicator);
++    }
++  }
++
++  void DragEnd(FolderPinRow* dragged) {
++    const bool noop = IsNoOp(dragged);
++    const size_t drop = drop_index_;
++    ClearDrag(dragged);
++    bookmarks::BookmarkModel* model = bar_->model();
++    if (noop || !model || rows_.empty()) {
++      return;
++    }
++    // Índice no folder (que pode ter subpastas fora da lista).
++    size_t target = 0;
++    if (drop < rows_.size()) {
++      target = folder_->GetIndexOf(rows_[drop]->node()).value_or(0);
++    } else {
++      target = folder_->GetIndexOf(rows_.back()->node()).value_or(0) + 1;
++    }
++    model->Move(dragged->node(), folder_, target);
++
++    // Reordena as linhas do dropdown sem fechá-lo.
++    auto it = std::find(rows_.begin(), rows_.end(), dragged);
++    const size_t from = static_cast<size_t>(it - rows_.begin());
++    rows_.erase(it);
++    const size_t to = drop > from ? drop - 1 : drop;
++    rows_.insert(rows_.begin() + to, dragged);
++    ReorderChildView(dragged, to);
++    InvalidateLayout();
++  }
++
++  void DragCancel(FolderPinRow* dragged) { ClearDrag(dragged); }
++
++ private:
++  size_t DropIndexForY(int y) const {
++    for (size_t i = 0; i < rows_.size(); ++i) {
++      if (y < rows_[i]->y() + rows_[i]->height() / 2) {
++        return i;
++      }
++    }
++    return rows_.size();
++  }
++
++  // Soltar logo acima ou abaixo de si mesmo não muda nada.
++  bool IsNoOp(FolderPinRow* dragged) const {
++    auto it = std::find(rows_.begin(), rows_.end(), dragged);
++    if (it == rows_.end()) {
++      return true;
++    }
++    const size_t index = static_cast<size_t>(it - rows_.begin());
++    return drop_index_ == index || drop_index_ == index + 1;
++  }
++
++  void ClearDrag(FolderPinRow* dragged) {
++    for (FolderPinRow* row : rows_) {
++      row->SetIndicator(FolderPinRow::Indicator::kNone);
++    }
++    dragged->SetDragging(false);
++    drop_index_ = 0;
++  }
++
++  raw_ptr<VerticalTabStripFolderBar> bar_;
++  raw_ptr<const BookmarkNode> folder_;
++  std::vector<raw_ptr<FolderPinRow>> rows_;
++  size_t drop_index_ = 0;
++};
++
++BEGIN_METADATA(FolderPinRow)
++END_METADATA
++
++BEGIN_METADATA(FolderPinList)
++END_METADATA
++
++bool FolderPinRow::OnMousePressed(const ui::MouseEvent& event) {
++  if (!event.IsOnlyLeftMouseButton()) {
++    return false;
++  }
++  pressed_ = true;
++  press_point_ = event.location();
++  return true;
++}
++
++bool FolderPinRow::OnMouseDragged(const ui::MouseEvent& event) {
++  if (!pressed_) {
++    return false;
++  }
++  if (!dragging_ &&
++      !views::View::ExceededDragThreshold(event.location() - press_point_)) {
++    return true;
++  }
++  if (list_->row_count() > 1) {
++    list_->DragUpdate(this, event.location());
++  }
++  return true;
++}
++
++void FolderPinRow::OnMouseReleased(const ui::MouseEvent& event) {
++  const bool was_dragging = dragging_;
++  const bool was_pressed = pressed_;
++  pressed_ = false;
++  if (was_dragging) {
++    list_->DragEnd(this);
++    return;
++  }
++  if (was_pressed && event.IsOnlyLeftMouseButton() &&
++      HitTestPoint(event.location())) {
++    bar_->OpenBookmark(node_);
++    if (GetWidget()) {
++      GetWidget()->Close();
++    }
++  }
++}
++
++void FolderPinRow::OnMouseCaptureLost() {
++  pressed_ = false;
++  if (dragging_) {
++    list_->DragCancel(this);
++  }
++}
 +
 +// Dropdown ancorado no folder com favicon + nome + X.
 +class FolderDropdown : public views::WidgetObserver {
 + public:
 +  FolderDropdown(views::View* anchor,
 +                 VerticalTabStripFolderBar* bar,
-+                 const BookmarkNode* folder) {
++                 const BookmarkNode* folder)
++      : bar_(bar->GetWeakPtr()) {
++    // Mantém o painel de abas expandido enquanto o popup estiver aberto
++    // (o mouse sai da barra ao ir para o popup e o hover recolheria).
++    bar->SetFolderPopupOpen(true);
 +    auto contents = std::make_unique<views::View>();
 +    contents->SetLayoutManager(std::make_unique<views::BoxLayout>(
 +        views::BoxLayout::Orientation::kVertical, gfx::Insets(8), 2));
@@ -24513,16 +24744,9 @@ index 0000000000..316daf9d32
 +        views::style::STYLE_PRIMARY));
 +    title->SetHorizontalAlignment(gfx::ALIGN_LEFT);
 +
-+    int rows = 0;
-+    for (const auto& child : folder->children()) {
-+      if (!child->is_url()) {
-+        continue;
-+      }
-+      std::unique_ptr<views::View> row =
-+          std::make_unique<FolderPinRow>(bar, child.get());
-+      contents->AddChildView(std::move(row));
-+      ++rows;
-+    }
++    FolderPinList* list =
++        contents->AddChildView(std::make_unique<FolderPinList>(bar, folder));
++    const int rows = static_cast<int>(list->row_count());
 +
 +    const int height = 16 + 28 + rows * 34;
 +    const gfx::Rect anchor_bounds = anchor->GetBoundsInScreen();
@@ -24562,11 +24786,15 @@ index 0000000000..316daf9d32
 +    }
 +  }
 +  void OnWidgetDestroying(views::Widget* widget) override {
++    if (bar_) {
++      bar_->SetFolderPopupOpen(false);
++    }
 +    base::SequencedTaskRunner::GetCurrentDefault()->DeleteSoon(FROM_HERE,
 +                                                               this);
 +  }
 +
 + private:
++  base::WeakPtr<VerticalTabStripFolderBar> bar_;
 +  std::unique_ptr<views::Widget> widget_;
 +};
 +
@@ -24732,6 +24960,66 @@ index 0000000000..316daf9d32
 +
 +}  // namespace
 +
++// Acompanha a aba aberta por um pin até o site entregar o favicon (inclusive
++// depois de redirecionar) e o grava no pin. Só o primeiro: sites como o
++// WhatsApp trocam o ícone para mostrar contadores de mensagens.
++class GoataiPinFaviconWatcher : public favicon::FaviconDriverObserver,
++                                public content::WebContentsObserver {
++ public:
++  GoataiPinFaviconWatcher(VerticalTabStripFolderBar* bar,
++                          content::WebContents* contents,
++                          int64_t node_id)
++      : content::WebContentsObserver(contents),
++        bar_(bar->GetWeakPtr()),
++        node_id_(node_id) {
++    if (auto* driver = favicon::ContentFaviconDriver::FromWebContents(contents)) {
++      driver_observation_.Observe(driver);
++    } else {
++      Finish();
++    }
++  }
++
++  // favicon::FaviconDriverObserver:
++  void OnFaviconUpdated(favicon::FaviconDriver* favicon_driver,
++                        NotificationIconType notification_icon_type,
++                        const GURL& icon_url,
++                        bool icon_url_changed,
++                        const gfx::Image& image) override {
++    if (notification_icon_type != NON_TOUCH_16_DIP || image.IsEmpty()) {
++      return;
++    }
++    if (bar_) {
++      bar_->StorePinFavicon(node_id_, image);
++    }
++    Finish();
++  }
++
++  // content::WebContentsObserver:
++  void WebContentsDestroyed() override { Finish(); }
++
++ private:
++  void Finish() {
++    if (finished_) {
++      return;
++    }
++    finished_ = true;
++    driver_observation_.Reset();
++    Observe(nullptr);
++    // A barra é dona deste objeto: remove depois de sair do callback.
++    base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
++        FROM_HERE,
++        base::BindOnce(&VerticalTabStripFolderBar::RemoveFaviconWatcher, bar_,
++                       base::Unretained(this)));
++  }
++
++  base::WeakPtr<VerticalTabStripFolderBar> bar_;
++  const int64_t node_id_;
++  bool finished_ = false;
++  base::ScopedObservation<favicon::FaviconDriver,
++                          favicon::FaviconDriverObserver>
++      driver_observation_{this};
++};
++
 +// ---------------------------------------------------------------------------
 +// Tiles
 +
@@ -24865,7 +25153,7 @@ index 0000000000..316daf9d32
 +  }
 +
 +  void PaintContent(gfx::Canvas* canvas, const gfx::Rect& content) override {
-+    const gfx::Image& favicon = bar_->model()->GetFavicon(node_);
++    const gfx::Image favicon = bar_->GetPinFavicon(node_);
 +    if (!favicon.IsEmpty()) {
 +      const int x = content.x() + (content.width() - kIconSize) / 2;
 +      const int y = content.y() + (content.height() - kIconSize) / 2;
@@ -25450,6 +25738,23 @@ index 0000000000..316daf9d32
 +  return region->GetExpandOnHoverLock(ExpandOnHoverLockType::kKeepExpanded);
 +}
 +
++void VerticalTabStripFolderBar::SetFolderPopupOpen(bool open) {
++  if (open) {
++    if (!popup_lock_) {
++      popup_lock_ = AcquireKeepExpandedLock();
++    }
++  } else {
++    popup_lock_.reset();
++  }
++}
++
++void VerticalTabStripFolderBar::OnWidgetDestroying(views::Widget* widget) {
++  // Solta os locks enquanto a região das abas ainda existe (o lock guarda um
++  // ponteiro para ela).
++  popup_lock_.reset();
++  drag_lock_.reset();
++}
++
 +void VerticalTabStripFolderBar::OnWidgetDragDropWillStart(
 +    views::Widget* widget) {
 +  // Mantém a sidebar expandida durante o DnD de folder/pin, como o menu de
@@ -25489,7 +25794,60 @@ index 0000000000..316daf9d32
 +      content::OpenURLParams::CreateBrowserInitiated(
 +          node->url(), ui::mojom::WindowOpenDisposition::kNewForegroundTab,
 +          ui::PAGE_TRANSITION_AUTO_BOOKMARK);
-+  browser_->OpenURL(params, /*navigation_handle_callback=*/{});
++  content::WebContents* contents =
++      browser_->OpenURL(params, /*navigation_handle_callback=*/{});
++  if (contents && model_) {
++    favicon_watchers_.push_back(
++        std::make_unique<GoataiPinFaviconWatcher>(this, contents, node->id()));
++  }
++}
++
++gfx::Image VerticalTabStripFolderBar::GetPinFavicon(const BookmarkNode* node) {
++  if (!model_ || !node) {
++    return gfx::Image();
++  }
++  // Também dispara o carregamento assíncrono do favicon do histórico.
++  const gfx::Image& from_model = model_->GetFavicon(node);
++  if (!from_model.IsEmpty()) {
++    return from_model;
++  }
++  auto it = favicon_cache_.find(node->id());
++  if (it != favicon_cache_.end()) {
++    return it->second;
++  }
++  std::string value;
++  gfx::Image image;
++  if (node->GetMetaInfo(kPinFaviconMetaKey, &value)) {
++    image = DecodePinFavicon(value);
++  }
++  favicon_cache_[node->id()] = image;
++  return image;
++}
++
++void VerticalTabStripFolderBar::StorePinFavicon(int64_t node_id,
++                                                const gfx::Image& image) {
++  if (!model_ || !model_->loaded()) {
++    return;
++  }
++  const BookmarkNode* node = bookmarks::GetBookmarkNodeByID(model_, node_id);
++  if (!node || !node->is_url()) {
++    return;
++  }
++  const std::string value = EncodePinFavicon(image);
++  std::string current;
++  if (value.empty() ||
++      (node->GetMetaInfo(kPinFaviconMetaKey, &current) && current == value)) {
++    return;
++  }
++  favicon_cache_.erase(node_id);
++  model_->SetNodeMetaInfo(node, kPinFaviconMetaKey, value);
++  SchedulePaint();
++}
++
++void VerticalTabStripFolderBar::RemoveFaviconWatcher(
++    GoataiPinFaviconWatcher* watcher) {
++  std::erase_if(favicon_watchers_,
++                [watcher](const auto& w) { return w.get() == watcher; });
 +}
 +
 +void VerticalTabStripFolderBar::OpenAllInFolder(const BookmarkNode* folder) {
@@ -25671,11 +26029,22 @@ index 0000000000..316daf9d32
 +
 +void VerticalTabStripFolderBar::BookmarkMetaInfoChanged(
 +    const BookmarkNode* node) {
++  if (node) {
++    favicon_cache_.erase(node->id());
++  }
 +  ScheduleRebuild();
 +}
 +
 +void VerticalTabStripFolderBar::BookmarkNodeFaviconChanged(
 +    const BookmarkNode* node) {
++  // Favicon do histórico carregado: guarda também no pin (fica mesmo se o
++  // histórico for limpo depois).
++  if (model_ && node && node->is_url() && root_ && IsDescendant(root_, node)) {
++    const gfx::Image& image = model_->GetFavicon(node);
++    if (!image.IsEmpty()) {
++      StorePinFavicon(node->id(), image);
++    }
++  }
 +  SchedulePaint();
 +}
 +
@@ -25700,16 +26069,18 @@ index 0000000000..316daf9d32
 +}
 diff --git a/chrome/browser/ui/views/frame/vertical_tab_strip_folder_bar.h b/chrome/browser/ui/views/frame/vertical_tab_strip_folder_bar.h
 new file mode 100644
-index 0000000000..eabe49767f
+index 0000000000..7fc67c5070
 --- /dev/null
 +++ b/chrome/browser/ui/views/frame/vertical_tab_strip_folder_bar.h
-@@ -0,0 +1,178 @@
+@@ -0,0 +1,203 @@
 +// Copyright 2026 Goatai. All rights reserved.
 +// Use of this source code is governed by a BSD-style license.
 +
 +#ifndef CHROME_BROWSER_UI_VIEWS_FRAME_VERTICAL_TAB_STRIP_FOLDER_BAR_H_
 +#define CHROME_BROWSER_UI_VIEWS_FRAME_VERTICAL_TAB_STRIP_FOLDER_BAR_H_
 +
++#include <cstdint>
++#include <map>
 +#include <memory>
 +#include <vector>
 +
@@ -25724,6 +26095,7 @@ index 0000000000..eabe49767f
 +#include "chrome/browser/ui/views/tabs/dragging/tab_drag_target.h"
 +#include "ui/views/context_menu_controller.h"
 +#include "ui/base/mojom/menu_source_type.mojom-forward.h"
++#include "ui/gfx/image/image.h"
 +#include "ui/views/view.h"
 +#include "ui/views/widget/widget_observer.h"
 +
@@ -25737,6 +26109,7 @@ index 0000000000..eabe49767f
 +class Profile;
 +class GoataiFolderTile;
 +class GoataiPinTile;
++class GoataiPinFaviconWatcher;
 +
 +namespace bookmarks {
 +class BookmarkModel;
@@ -25846,8 +26219,24 @@ index 0000000000..eabe49767f
 +  // colapsar/rebuildar no meio do arrasto (derrubando os alvos de drop).
 +  void OnWidgetDragDropWillStart(views::Widget* widget) override;
 +  void OnWidgetDragDropCompleted(views::Widget* widget) override;
++  void OnWidgetDestroying(views::Widget* widget) override;
++
++  // O dropdown de um folder mantém o painel de abas expandido enquanto
++  // estiver aberto (o mouse sai da barra ao ir para o popup).
++  void SetFolderPopupOpen(bool open);
 +
 +  Profile* profile() const { return profile_; }
++  // Favicon de um pin: o do BookmarkModel ou, se ele não tiver (o site
++  // redireciona, o histórico foi limpo, ainda não carregou), o salvo na meta
++  // info do pin no primeiro acesso. Pode vir vazio.
++  gfx::Image GetPinFavicon(const bookmarks::BookmarkNode* node);
++  // Grava o favicon na meta info do pin (persiste no arquivo de favoritos).
++  void StorePinFavicon(int64_t node_id, const gfx::Image& image);
++  void RemoveFaviconWatcher(GoataiPinFaviconWatcher* watcher);
++  base::WeakPtr<VerticalTabStripFolderBar> GetWeakPtr() {
++    return weak_factory_.GetWeakPtr();
++  }
++
 +  bookmarks::BookmarkModel* model() const { return model_; }
 +  const bookmarks::BookmarkNode* root_folder() const { return root_; }
 +
@@ -25876,6 +26265,11 @@ index 0000000000..eabe49767f
 +  // Segura a expansão por hover durante um DnD de folder/pin.
 +  std::unique_ptr<ExpandOnHoverLock> drag_lock_;
 +  bool drag_active_ = false;
++  std::unique_ptr<ExpandOnHoverLock> popup_lock_;
++  // Abas abertas por um pin: guardam o primeiro favicon que o site entregar.
++  std::vector<std::unique_ptr<GoataiPinFaviconWatcher>> favicon_watchers_;
++  // Favicons decodificados da meta info (evita decodificar PNG a cada paint).
++  std::map<int64_t, gfx::Image> favicon_cache_;
 +  base::ScopedObservation<views::Widget, views::WidgetObserver>
 +      widget_observation_{this};
 +  base::WeakPtrFactory<VerticalTabStripFolderBar> weak_factory_{this};
