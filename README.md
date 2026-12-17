@@ -1,6 +1,6 @@
 # GoatAI Browser
 
-**Versão atual: v0.7.4** — Chromium 160.0.8187.0
+**Versão atual: v0.8.0** — Chromium 160.0.8187.0
 
 Navegador baseado no Chromium (upstream, sem histórico), com branding Goatai,
 tema retrô vaporwave (cantos retos, bordas neon), abas verticais e
@@ -8,8 +8,20 @@ folders de pins com perfis de cor.
 
 ## Versão
 
-- `VERSION` / tag git `v0.7.4`
+- `VERSION` / tag git `v0.8.0`
 - Commit de referência: o commit imediatamente anterior à tag
+
+### v0.8.0
+
+- **Goatai Sync (GitHub)**: login no navegador com a conta do GitHub
+  (`chrome://goatai-sync` ou botão direito na barra de pastas → "Sync with
+  GitHub..."). Favoritos, **pastas e pins** (com cor, ordem e ícone) e
+  **grupos de abas salvos** ficam num repositório **privado** `goatai-sync`
+  e sincronizam entre PCs: ao abrir, alguns segundos após cada mudança e a
+  cada 3 minutos. Mudanças nos dois PCs são juntadas item a item; cada envio
+  é um commit (histórico e volta de versões pelo GitHub). Grupo aberto nos
+  dois PCs acompanha abas, título e cor. Abas soltas, histórico e chaves não
+  são enviados; o token fica cifrado no perfil.
 
 ### v0.7.4
 

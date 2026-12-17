@@ -16842,10 +16842,10 @@ znQqlCqfV8suZquLCsY~wELsFdMQ^S0Rc)z$&eP7r8*ly(1f?xbRh|*b00000NkvXX
 Hu0mjf2Vv2I
 
 diff --git a/chrome/browser/browser_resources.grd b/chrome/browser/browser_resources.grd
-index c1b55f0b74..e076650988 100644
+index c1b55f0b74..313cec5833 100644
 --- a/chrome/browser/browser_resources.grd
 +++ b/chrome/browser/browser_resources.grd
-@@ -97,6 +97,10 @@
+@@ -97,6 +97,14 @@
      <includes>
        <if expr="is_win or is_macosx or is_linux">
          <!-- First Run audio resources -->
@@ -16853,22 +16853,27 @@ index c1b55f0b74..e076650988 100644
 +        <include name="IDR_GOATAI_CHAT_INDEX_HTML" file="resources\goatai_chat\index.html" type="BINDATA" />
 +        <include name="IDR_GOATAI_CHAT_APP_CSS" file="resources\goatai_chat\app.css" type="BINDATA" />
 +        <include name="IDR_GOATAI_CHAT_APP_JS" file="resources\goatai_chat\app.js" type="BINDATA" />
++        <!-- Goatai Sync (GitHub). -->
++        <include name="IDR_GOATAI_SYNC_INDEX_HTML" file="resources\goatai_sync\index.html" type="BINDATA" />
++        <include name="IDR_GOATAI_SYNC_APP_CSS" file="resources\goatai_sync\app.css" type="BINDATA" />
++        <include name="IDR_GOATAI_SYNC_APP_JS" file="resources\goatai_sync\app.js" type="BINDATA" />
          <include name="IDR_INTRO_SOUND_ALL_SET_FLAC" file="resources\intro\sounds\all_set.flac" type="BINDATA" />
          <include name="IDR_INTRO_SOUND_AMBIENT_FLAC" file="resources\intro\sounds\ambient.flac" type="BINDATA" />
          <include name="IDR_INTRO_SOUND_FEATURE_SHOWCASE_AMBIENT_FLAC" file="resources\intro\sounds\feature_showcase_ambient.flac" type="BINDATA" />
 diff --git a/chrome/browser/prefs/browser_prefs.cc b/chrome/browser/prefs/browser_prefs.cc
-index 1b4fe072fc..2e1a5a25ac 100644
+index 1b4fe072fc..a70ab24f00 100644
 --- a/chrome/browser/prefs/browser_prefs.cc
 +++ b/chrome/browser/prefs/browser_prefs.cc
-@@ -3,6 +3,7 @@
+@@ -3,6 +3,8 @@
  // found in the LICENSE file.
  
  #include "chrome/browser/prefs/browser_prefs.h"
++#include "chrome/browser/goatai_sync/goatai_sync_prefs.h"
 +#include "chrome/browser/ui/webui/goatai_chat/goatai_chat_prefs.h"
  
  #include <array>
  #include <optional>
-@@ -2147,6 +2148,15 @@ void RegisterLocalState(PrefRegistrySimple* registry) {
+@@ -2147,6 +2149,17 @@ void RegisterLocalState(PrefRegistrySimple* registry) {
  void RegisterProfilePrefs(user_prefs::PrefRegistrySyncable* registry,
                            const std::string& locale) {
    TRACE_EVENT0("browser", "chrome::RegisterProfilePrefs");
@@ -16881,6 +16886,8 @@ index 1b4fe072fc..2e1a5a25ac 100644
 +    registry->RegisterStringPref(
 +        base::StrCat({goatai::kChatModelPrefPrefix, provider}), std::string());
 +  }
++  // Goatai Sync (GitHub).
++  goatai_sync::RegisterProfilePrefs(registry);
    // User prefs. Please keep this list alphabetized.
    AccessibilityLabelsService::RegisterProfilePrefs(registry);
    registry->RegisterBooleanPref(prefs::kRendererAccessibilityEnabled, true);
@@ -24215,10 +24222,10 @@ index 0000000000..c2bd8d6b5f
 +#endif  // CHROME_BROWSER_UI_VIEWS_FRAME_TOOLBAR_AUTO_HIDE_H_
 diff --git a/chrome/browser/ui/views/frame/vertical_tab_strip_folder_bar.cc b/chrome/browser/ui/views/frame/vertical_tab_strip_folder_bar.cc
 new file mode 100644
-index 0000000000..e507adf945
+index 0000000000..82a048b42b
 --- /dev/null
 +++ b/chrome/browser/ui/views/frame/vertical_tab_strip_folder_bar.cc
-@@ -0,0 +1,1848 @@
+@@ -0,0 +1,1864 @@
 +// Copyright 2026 Goatai. All rights reserved.
 +// Use of this source code is governed by a BSD-style license.
 +
@@ -24911,9 +24918,12 @@ index 0000000000..e507adf945
 +      case kPinCurrent:
 +        bar_->PinCurrentPage();
 +        break;
++      case kSync:
++        bar_->OpenSyncPage();
++        break;
 +    }
 +  }
-+  enum Command { kNewFolder, kPinCurrent };
++  enum Command { kNewFolder, kPinCurrent, kSync };
 +
 + private:
 +  raw_ptr<VerticalTabStripFolderBar> bar_;
@@ -25968,6 +25978,17 @@ index 0000000000..e507adf945
 +                    url);
 +}
 +
++void VerticalTabStripFolderBar::OpenSyncPage() {
++  if (!browser_) {
++    return;
++  }
++  browser_->OpenURL(content::OpenURLParams::CreateBrowserInitiated(
++                        GURL("chrome://goatai-sync/"),
++                        ui::mojom::WindowOpenDisposition::kNewForegroundTab,
++                        ui::PAGE_TRANSITION_AUTO_TOPLEVEL),
++                    /*navigation_handle_callback=*/{});
++}
++
 +void VerticalTabStripFolderBar::ShowBarContextMenu(views::View* source,
 +                                                   const gfx::Point& point) {
 +  bar_menu_delegate_ = std::make_unique<BarMenuDelegate>(this);
@@ -25976,6 +25997,8 @@ index 0000000000..e507adf945
 +  bar_menu_model_->AddItem(BarMenuDelegate::kPinCurrent, u"Pin current tab");
 +  bar_menu_model_->AddSeparator(ui::NORMAL_SEPARATOR);
 +  bar_menu_model_->AddItem(BarMenuDelegate::kNewFolder, u"New folder");
++  bar_menu_model_->AddSeparator(ui::NORMAL_SEPARATOR);
++  bar_menu_model_->AddItem(BarMenuDelegate::kSync, u"Sync with GitHub...");
 +  bar_menu_runner_ = std::make_unique<views::MenuRunner>(
 +      bar_menu_model_.get(), views::MenuRunner::HAS_MNEMONICS);
 +  auto lock = AcquireKeepExpandedLock();
@@ -26069,10 +26092,10 @@ index 0000000000..e507adf945
 +}
 diff --git a/chrome/browser/ui/views/frame/vertical_tab_strip_folder_bar.h b/chrome/browser/ui/views/frame/vertical_tab_strip_folder_bar.h
 new file mode 100644
-index 0000000000..7fc67c5070
+index 0000000000..463263cf9d
 --- /dev/null
 +++ b/chrome/browser/ui/views/frame/vertical_tab_strip_folder_bar.h
-@@ -0,0 +1,203 @@
+@@ -0,0 +1,205 @@
 +// Copyright 2026 Goatai. All rights reserved.
 +// Use of this source code is governed by a BSD-style license.
 +
@@ -26180,6 +26203,8 @@ index 0000000000..7fc67c5070
 +  void CreateFolder();
 +  void DeleteFolder(const bookmarks::BookmarkNode* folder);
 +  void PinCurrentPage();
++  // Abre chrome://goatai-sync (login/sincronização com o GitHub).
++  void OpenSyncPage();
 +  void PinCurrentPageTo(const bookmarks::BookmarkNode* folder);
 +  void RemovePin(const bookmarks::BookmarkNode* node);
 +  void ShowFolderDropdown(views::View* anchor,
@@ -27436,22 +27461,24 @@ index 69bbe48a8f..122b416f34 100644
      "//chrome/browser/ui/webui/engagement",
      "//chrome/browser/ui/webui/family_link_user_internals",
 diff --git a/chrome/browser/ui/webui/chrome_web_ui_configs.cc b/chrome/browser/ui/webui/chrome_web_ui_configs.cc
-index 85d248f624..927fea6d6a 100644
+index 85d248f624..4f5709a74e 100644
 --- a/chrome/browser/ui/webui/chrome_web_ui_configs.cc
 +++ b/chrome/browser/ui/webui/chrome_web_ui_configs.cc
-@@ -58,6 +58,7 @@
+@@ -58,6 +58,8 @@
  #include "chrome/browser/ui/webui/sync_internals/sync_internals_ui.h"
  #include "chrome/browser/ui/webui/translate_internals/translate_internals_ui.h"
  #include "chrome/browser/ui/webui/usb_internals/usb_internals_ui.h"
 +#include "chrome/browser/ui/webui/goatai_chat/goatai_chat_ui.h"
++#include "chrome/browser/ui/webui/goatai_sync/goatai_sync_ui.h"
  #include "chrome/browser/ui/webui/version/version_ui.h"
  #include "components/enterprise/buildflags/buildflags.h"
  #include "components/on_device_translation/buildflags/buildflags.h"
-@@ -328,6 +329,7 @@ void RegisterChromeWebUIConfigs() {
+@@ -328,6 +330,8 @@ void RegisterChromeWebUIConfigs() {
    map.AddWebUIConfig(std::make_unique<TranslateInternalsUIConfig>());
    map.AddWebUIConfig(std::make_unique<UsbInternalsUIConfig>());
    map.AddWebUIConfig(std::make_unique<user_actions_ui::UserActionsUIConfig>());
 +  map.AddWebUIConfig(std::make_unique<GoataiChatUIConfig>());
++  map.AddWebUIConfig(std::make_unique<GoataiSyncUIConfig>());
    map.AddWebUIConfig(std::make_unique<VersionUIConfig>());
    map.AddWebUIConfig(std::make_unique<WebRtcLogsUIConfig>());
    map.AddWebUIConfig(std::make_unique<RegionalCapabilitiesInternalsUIConfig>());
@@ -29100,3 +29127,3406 @@ index f478ceca5c..cb71dd8894 100644
 +  --cr-url-list-item-count-border-radius: 0;
 +  --cr-url-list-item-image-container-border-radius: 0;
 +}
+diff --git a/chrome/browser/BUILD.gn b/chrome/browser/BUILD.gn
+index e4d388f22d..942900b604 100644
+--- a/chrome/browser/BUILD.gn
++++ b/chrome/browser/BUILD.gn
+@@ -1020,6 +1020,15 @@ source_set("core") {
+     "font_family_cache.cc",
+     "font_family_cache.h",
+     "global_features.cc",
++    "goatai_sync/goatai_sync_merge.cc",
++    "goatai_sync/goatai_sync_merge.h",
++    "goatai_sync/goatai_sync_prefs.h",
++    "goatai_sync/goatai_sync_service.cc",
++    "goatai_sync/goatai_sync_service.h",
++    "goatai_sync/goatai_sync_service_factory.cc",
++    "goatai_sync/goatai_sync_service_factory.h",
++    "ui/webui/goatai_sync/goatai_sync_ui.cc",
++    "ui/webui/goatai_sync/goatai_sync_ui.h",
+     "icon_manager.cc",
+     "intranet_redirect_detector.cc",
+     "memory_details.cc",
+diff --git a/chrome/browser/goatai_sync/goatai_sync_merge.cc b/chrome/browser/goatai_sync/goatai_sync_merge.cc
+new file mode 100644
+index 0000000000..5cd03f2ef7
+--- /dev/null
++++ b/chrome/browser/goatai_sync/goatai_sync_merge.cc
+@@ -0,0 +1,528 @@
++// Copyright 2026 Goatai. All rights reserved.
++// Use of this source code is governed by a BSD-style license.
++
++#include "chrome/browser/goatai_sync/goatai_sync_merge.h"
++
++#include <algorithm>
++#include <set>
++#include <utility>
++
++#include "base/no_destructor.h"
++#include "components/bookmarks/browser/bookmark_uuids.h"
++
++namespace goatai_sync {
++
++namespace {
++
++using StringList = std::vector<std::string>;
++
++const base::DictValue& EmptyDict() {
++  static const base::NoDestructor<base::DictValue> empty;
++  return *empty;
++}
++
++const base::DictValue& Section(const base::DictValue& snapshot,
++                               const char* key) {
++  const base::DictValue* dict = snapshot.FindDict(key);
++  return dict ? *dict : EmptyDict();
++}
++
++bool SameValue(const base::Value* a, const base::Value* b) {
++  if (!a || !b) {
++    return !a && !b;
++  }
++  return *a == *b;
++}
++
++StringList ToStringList(const base::ListValue* list) {
++  StringList out;
++  if (!list) {
++    return out;
++  }
++  for (const base::Value& value : *list) {
++    if (value.is_string()) {
++      out.push_back(value.GetString());
++    }
++  }
++  return out;
++}
++
++StringList ChildrenOf(const base::DictValue& children, const std::string& id) {
++  return ToStringList(children.FindList(id));
++}
++
++base::ListValue ToListValue(const StringList& list) {
++  base::ListValue out;
++  for (const std::string& value : list) {
++    out.Append(value);
++  }
++  return out;
++}
++
++std::set<std::string> UnionKeys(const base::DictValue& a,
++                                const base::DictValue& b,
++                                const base::DictValue& c) {
++  std::set<std::string> keys;
++  for (const auto [key, value] : a) {
++    keys.insert(key);
++  }
++  for (const auto [key, value] : b) {
++    keys.insert(key);
++  }
++  for (const auto [key, value] : c) {
++    keys.insert(key);
++  }
++  return keys;
++}
++
++// Merge campo a campo: o lado que mudou em relação à base vence; se os dois
++// mudaram, vence o local. Subdicionários (ex.: "meta") são combinados
++// recursivamente.
++base::DictValue MergeFields(const base::DictValue& base,
++                            const base::DictValue& local,
++                            const base::DictValue& remote) {
++  base::DictValue out;
++  for (const std::string& key : UnionKeys(base, local, remote)) {
++    const base::Value* b = base.Find(key);
++    const base::Value* l = local.Find(key);
++    const base::Value* r = remote.Find(key);
++    if (l && r && l->is_dict() && r->is_dict()) {
++      out.Set(key, MergeFields(b && b->is_dict() ? b->GetDict() : EmptyDict(),
++                               l->GetDict(), r->GetDict()));
++      continue;
++    }
++    const base::Value* chosen = SameValue(l, b) ? r : l;
++    if (chosen) {
++      out.Set(key, chosen->Clone());
++    }
++  }
++  return out;
++}
++
++// Grupos: os títulos das abas mudam sozinhos (contadores etc.), então não
++// contam como mudança; só título do grupo, cor e URLs.
++base::DictValue GroupIdentity(const base::DictValue& group) {
++  base::DictValue out = group.Clone();
++  out.Remove("titles");
++  return out;
++}
++
++bool SameItem(const base::DictValue& a,
++              const base::DictValue& b,
++              bool is_group) {
++  if (is_group) {
++    return GroupIdentity(a) == GroupIdentity(b);
++  }
++  return a == b;
++}
++
++base::DictValue MergeItem(const base::DictValue* base,
++                          const base::DictValue& local,
++                          const base::DictValue& remote,
++                          bool is_group) {
++  const base::DictValue& b = base ? *base : EmptyDict();
++  if (!is_group) {
++    return MergeFields(b, local, remote);
++  }
++  base::DictValue merged =
++      MergeFields(GroupIdentity(b), GroupIdentity(local), GroupIdentity(remote));
++  // Os títulos acompanham a lista de URLs escolhida.
++  const base::Value* urls = merged.Find("urls");
++  const base::DictValue& titles_from =
++      SameValue(urls, local.Find("urls")) ? local : remote;
++  if (const base::Value* titles = titles_from.Find("titles")) {
++    merged.Set("titles", titles->Clone());
++  }
++  return merged;
++}
++
++base::DictValue MergeItems(const base::DictValue& base,
++                           const base::DictValue& local,
++                           const base::DictValue& remote,
++                           bool is_group) {
++  base::DictValue out;
++  for (const std::string& id : UnionKeys(base, local, remote)) {
++    const base::DictValue* b = base.FindDict(id);
++    const base::DictValue* l = local.FindDict(id);
++    const base::DictValue* r = remote.FindDict(id);
++    if (!l && !r) {
++      continue;  // Apagado nos dois lados.
++    }
++    if (!l) {
++      // Apagado aqui (se existia na base) ou novo no remoto.
++      if (b && SameItem(*b, *r, is_group)) {
++        continue;
++      }
++      out.Set(id, r->Clone());
++      continue;
++    }
++    if (!r) {
++      if (b && SameItem(*b, *l, is_group)) {
++        continue;
++      }
++      out.Set(id, l->Clone());
++      continue;
++    }
++    out.Set(id, MergeItem(b, *l, *r, is_group));
++  }
++  return out;
++}
++
++// Merge de uma lista de filhos: parte da lista local, tira o que o remoto
++// removeu e insere o que o remoto adicionou depois do mesmo vizinho.
++StringList MergeLists(const StringList& base,
++                      const StringList& local,
++                      const StringList& remote) {
++  if (local == base) {
++    return remote;
++  }
++  if (remote == base) {
++    return local;
++  }
++  const std::set<std::string> base_set(base.begin(), base.end());
++  const std::set<std::string> remote_set(remote.begin(), remote.end());
++  StringList out;
++  for (const std::string& id : local) {
++    if (base_set.contains(id) && !remote_set.contains(id)) {
++      continue;
++    }
++    out.push_back(id);
++  }
++  for (size_t i = 0; i < remote.size(); ++i) {
++    const std::string& id = remote[i];
++    if (base_set.contains(id) || std::ranges::contains(out, id)) {
++      continue;
++    }
++    auto insert_at = out.begin();
++    for (size_t j = i; j-- > 0;) {
++      auto it = std::ranges::find(out, remote[j]);
++      if (it != out.end()) {
++        insert_at = it + 1;
++        break;
++      }
++    }
++    out.insert(insert_at, id);
++  }
++  return out;
++}
++
++std::map<std::string, std::string> ParentMap(const base::DictValue& children) {
++  std::map<std::string, std::string> parents;
++  for (const auto [folder, list] : children) {
++    if (!list.is_list()) {
++      continue;
++    }
++    for (const base::Value& child : list.GetList()) {
++      if (child.is_string()) {
++        parents.emplace(child.GetString(), folder);
++      }
++    }
++  }
++  return parents;
++}
++
++std::string Lookup(const std::map<std::string, std::string>& map,
++                   const std::string& key) {
++  auto it = map.find(key);
++  return it == map.end() ? std::string() : it->second;
++}
++
++base::DictValue MergeChildren(const base::DictValue& base,
++                              const base::DictValue& local,
++                              const base::DictValue& remote,
++                              const base::DictValue& items) {
++  const std::vector<std::string>& roots = RootUuids();
++  auto is_folder = [&](const std::string& id) {
++    if (std::ranges::contains(roots, id)) {
++      return true;
++    }
++    const base::DictValue* item = items.FindDict(id);
++    const std::string* type = item ? item->FindString("type") : nullptr;
++    return type && *type == "folder";
++  };
++  auto is_alive = [&](const std::string& id) {
++    return std::ranges::contains(roots, id) || items.contains(id);
++  };
++
++  // 1) Lista de cada pasta viva.
++  std::map<std::string, StringList> lists;
++  std::vector<std::string> folders(roots.begin(), roots.end());
++  for (const auto [id, item] : items) {
++    if (is_folder(id)) {
++      folders.push_back(id);
++    }
++  }
++  for (const std::string& folder : folders) {
++    StringList merged =
++        MergeLists(ChildrenOf(base, folder), ChildrenOf(local, folder),
++                   ChildrenOf(remote, folder));
++    StringList clean;
++    for (const std::string& id : merged) {
++      if (is_alive(id) && !std::ranges::contains(roots, id) &&
++          !std::ranges::contains(clean, id)) {
++        clean.push_back(id);
++      }
++    }
++    lists[folder] = std::move(clean);
++  }
++
++  // 2) Cada item em uma única pasta (movido nos dois lados: vence o local).
++  const auto base_parent = ParentMap(base);
++  const auto local_parent = ParentMap(local);
++  const auto remote_parent = ParentMap(remote);
++  std::map<std::string, std::vector<std::string>> containers;
++  for (const auto& [folder, list] : lists) {
++    for (const std::string& id : list) {
++      containers[id].push_back(folder);
++    }
++  }
++  std::map<std::string, std::string> parent_of;
++  for (auto& [id, folders_with_id] : containers) {
++    std::string chosen = folders_with_id.front();
++    if (folders_with_id.size() > 1) {
++      const std::string lp = Lookup(local_parent, id);
++      const std::string rp = Lookup(remote_parent, id);
++      const std::string bp = Lookup(base_parent, id);
++      if (lp != bp && std::ranges::contains(folders_with_id, lp)) {
++        chosen = lp;
++      } else if (std::ranges::contains(folders_with_id, rp)) {
++        chosen = rp;
++      }
++      for (const std::string& folder : folders_with_id) {
++        if (folder != chosen) {
++          std::erase(lists[folder], id);
++        }
++      }
++    }
++    parent_of[id] = chosen;
++  }
++
++  // 3) Itens vivos sem pasta (a pasta deles foi apagada): vão para a pasta
++  // local/remota se ainda existir, senão para "Outros favoritos".
++  for (const auto [id, item] : items) {
++    if (parent_of.contains(id)) {
++      continue;
++    }
++    std::string parent = Lookup(local_parent, id);
++    if (!lists.contains(parent)) {
++      parent = Lookup(remote_parent, id);
++    }
++    if (!lists.contains(parent)) {
++      parent = OtherRootUuid();
++    }
++    lists[parent].push_back(id);
++    parent_of[id] = parent;
++  }
++
++  // 4) Ciclos (pasta A movida para B e B para A em PCs diferentes).
++  for (const std::string& folder : folders) {
++    std::set<std::string> seen;
++    std::string current = folder;
++    bool cycle = false;
++    while (!std::ranges::contains(roots, current)) {
++      if (!seen.insert(current).second) {
++        cycle = true;
++        break;
++      }
++      current = Lookup(parent_of, current);
++      if (current.empty()) {
++        break;
++      }
++    }
++    if (cycle) {
++      const std::string old_parent = parent_of[folder];
++      std::erase(lists[old_parent], folder);
++      lists[OtherRootUuid()].push_back(folder);
++      parent_of[folder] = OtherRootUuid();
++    }
++  }
++
++  base::DictValue out;
++  for (const auto& [folder, list] : lists) {
++    out.Set(folder, ToListValue(list));
++  }
++  return out;
++}
++
++const base::DictValue* Child(const base::DictValue& items,
++                             const std::string& id) {
++  return items.FindDict(id);
++}
++
++bool Equivalent(const base::DictValue& a, const base::DictValue& b) {
++  const std::string* type_a = a.FindString("type");
++  const std::string* type_b = b.FindString("type");
++  if (!type_a || !type_b || *type_a != *type_b) {
++    return false;
++  }
++  const std::string* title_a = a.FindString("title");
++  const std::string* title_b = b.FindString("title");
++  if (!SameValue(a.Find("title"), b.Find("title")) || !title_a || !title_b) {
++    return false;
++  }
++  if (*type_a == "url") {
++    return SameValue(a.Find("url"), b.Find("url"));
++  }
++  return true;
++}
++
++void MatchFolder(const base::DictValue& local,
++                 const base::DictValue& remote,
++                 const std::string& local_folder,
++                 const std::string& remote_folder,
++                 std::set<std::string>& used_remote,
++                 IdMap& aliases) {
++  const base::DictValue& local_items = Section(local, kBookmarksKey);
++  const base::DictValue& remote_items = Section(remote, kBookmarksKey);
++  const StringList remote_children =
++      ChildrenOf(Section(remote, kChildrenKey), remote_folder);
++  for (const std::string& local_id :
++       ChildrenOf(Section(local, kChildrenKey), local_folder)) {
++    const base::DictValue* local_item = Child(local_items, local_id);
++    if (!local_item) {
++      continue;
++    }
++    for (const std::string& remote_id : remote_children) {
++      if (used_remote.contains(remote_id)) {
++        continue;
++      }
++      const base::DictValue* remote_item = Child(remote_items, remote_id);
++      if (!remote_item || !Equivalent(*local_item, *remote_item)) {
++        continue;
++      }
++      used_remote.insert(remote_id);
++      if (local_id != remote_id) {
++        aliases[local_id] = remote_id;
++      }
++      const std::string* type = local_item->FindString("type");
++      if (type && *type == "folder") {
++        MatchFolder(local, remote, local_id, remote_id, used_remote, aliases);
++      }
++      break;
++    }
++  }
++}
++
++std::string Renamed(const IdMap& ids, const std::string& id) {
++  auto it = ids.find(id);
++  return it == ids.end() ? id : it->second;
++}
++
++}  // namespace
++
++const std::vector<std::string>& RootUuids() {
++  static const base::NoDestructor<std::vector<std::string>> roots(
++      std::vector<std::string>{bookmarks::kBookmarkBarNodeUuid,
++                               bookmarks::kOtherBookmarksNodeUuid,
++                               bookmarks::kMobileBookmarksNodeUuid});
++  return *roots;
++}
++
++const std::string& OtherRootUuid() {
++  return RootUuids()[1];
++}
++
++base::DictValue EmptySnapshot() {
++  base::DictValue out;
++  out.Set("format", kFormatVersion);
++  out.Set(kBookmarksKey, base::DictValue());
++  out.Set(kChildrenKey, base::DictValue());
++  out.Set(kGroupsKey, base::DictValue());
++  return out;
++}
++
++base::DictValue MergeSnapshots(const base::DictValue& base,
++                               const base::DictValue& local,
++                               const base::DictValue& remote) {
++  base::DictValue out = EmptySnapshot();
++  base::DictValue items = MergeItems(Section(base, kBookmarksKey),
++                                     Section(local, kBookmarksKey),
++                                     Section(remote, kBookmarksKey),
++                                     /*is_group=*/false);
++  // Pastas-raiz não são itens.
++  for (const std::string& root : RootUuids()) {
++    items.Remove(root);
++  }
++  base::DictValue children =
++      MergeChildren(Section(base, kChildrenKey), Section(local, kChildrenKey),
++                    Section(remote, kChildrenKey), items);
++  out.Set(kBookmarksKey, std::move(items));
++  out.Set(kChildrenKey, std::move(children));
++  out.Set(kGroupsKey,
++          MergeItems(Section(base, kGroupsKey), Section(local, kGroupsKey),
++                     Section(remote, kGroupsKey), /*is_group=*/true));
++  return out;
++}
++
++IdMap ComputeBookmarkAliases(const base::DictValue& local,
++                             const base::DictValue& remote) {
++  IdMap aliases;
++  std::set<std::string> used_remote;
++  for (const std::string& root : RootUuids()) {
++    MatchFolder(local, remote, root, root, used_remote, aliases);
++  }
++  return aliases;
++}
++
++IdMap ComputeGroupAliases(const base::DictValue& local,
++                          const base::DictValue& remote) {
++  IdMap aliases;
++  const base::DictValue& local_groups = Section(local, kGroupsKey);
++  const base::DictValue& remote_groups = Section(remote, kGroupsKey);
++  std::set<std::string> used_remote;
++  for (const auto [local_id, local_group] : local_groups) {
++    if (remote_groups.contains(local_id) || !local_group.is_dict()) {
++      continue;
++    }
++    const std::string* title = local_group.GetDict().FindString("title");
++    if (!title || title->empty()) {
++      continue;
++    }
++    for (const auto [remote_id, remote_group] : remote_groups) {
++      if (local_groups.contains(remote_id) || used_remote.contains(remote_id) ||
++          !remote_group.is_dict()) {
++        continue;
++      }
++      const std::string* remote_title =
++          remote_group.GetDict().FindString("title");
++      if (remote_title && *remote_title == *title) {
++        used_remote.insert(remote_id);
++        aliases[local_id] = remote_id;
++        break;
++      }
++    }
++  }
++  return aliases;
++}
++
++base::DictValue RenameIds(const base::DictValue& snapshot,
++                          const IdMap& bookmark_ids,
++                          const IdMap& group_ids) {
++  base::DictValue out = EmptySnapshot();
++  base::DictValue items;
++  for (const auto [id, item] : Section(snapshot, kBookmarksKey)) {
++    items.Set(Renamed(bookmark_ids, id), item.Clone());
++  }
++  base::DictValue children;
++  for (const auto [folder, list] : Section(snapshot, kChildrenKey)) {
++    base::ListValue renamed;
++    if (list.is_list()) {
++      for (const base::Value& child : list.GetList()) {
++        if (child.is_string()) {
++          renamed.Append(Renamed(bookmark_ids, child.GetString()));
++        }
++      }
++    }
++    children.Set(Renamed(bookmark_ids, folder), std::move(renamed));
++  }
++  base::DictValue groups;
++  for (const auto [id, group] : Section(snapshot, kGroupsKey)) {
++    groups.Set(Renamed(group_ids, id), group.Clone());
++  }
++  out.Set(kBookmarksKey, std::move(items));
++  out.Set(kChildrenKey, std::move(children));
++  out.Set(kGroupsKey, std::move(groups));
++  return out;
++}
++
++}  // namespace goatai_sync
+diff --git a/chrome/browser/goatai_sync/goatai_sync_merge.h b/chrome/browser/goatai_sync/goatai_sync_merge.h
+new file mode 100644
+index 0000000000..a8de939b79
+--- /dev/null
++++ b/chrome/browser/goatai_sync/goatai_sync_merge.h
+@@ -0,0 +1,65 @@
++// Copyright 2026 Goatai. All rights reserved.
++// Use of this source code is governed by a BSD-style license.
++
++#ifndef CHROME_BROWSER_GOATAI_SYNC_GOATAI_SYNC_MERGE_H_
++#define CHROME_BROWSER_GOATAI_SYNC_GOATAI_SYNC_MERGE_H_
++
++#include <map>
++#include <string>
++#include <vector>
++
++#include "base/values.h"
++
++// Formato do arquivo sincronizado (sync.json no repo do GitHub):
++//
++// {
++//   "format": 1,
++//   "bookmarks": { "<uuid>": { "type": "folder"|"url", "title": "...",
++//                              "url": "...", "meta": { "goatai.color": ...}}},
++//   "children":  { "<uuid da pasta>": ["<uuid>", ...] },
++//   "groups":    { "<uuid>": { "title": "...", "color": 0,
++//                              "urls": [...], "titles": [...] } }
++// }
++//
++// As pastas-raiz (barra de favoritos, outros favoritos, celular) usam os UUIDs
++// fixos do Chromium, então são as mesmas em todos os PCs.
++namespace goatai_sync {
++
++inline constexpr int kFormatVersion = 1;
++
++inline constexpr char kBookmarksKey[] = "bookmarks";
++inline constexpr char kChildrenKey[] = "children";
++inline constexpr char kGroupsKey[] = "groups";
++
++using IdMap = std::map<std::string, std::string>;
++
++// UUIDs das pastas-raiz sincronizadas.
++const std::vector<std::string>& RootUuids();
++const std::string& OtherRootUuid();
++
++base::DictValue EmptySnapshot();
++
++// Merge de três vias: `base` é o último estado combinado deste PC com o
++// GitHub; `local` e `remote` são os estados atuais. Para cada item/campo, o
++// lado que mudou em relação à base vence; se os dois mudaram, vence o local.
++// Item apagado num lado e editado no outro é mantido (não perde dados).
++base::DictValue MergeSnapshots(const base::DictValue& base,
++                               const base::DictValue& local,
++                               const base::DictValue& remote);
++
++// Primeira sincronização deste PC (sem base): casa os itens locais com os
++// remotos equivalentes (mesma pasta, tipo, título e URL) para não duplicar.
++// Retorna uuid local -> uuid remoto.
++IdMap ComputeBookmarkAliases(const base::DictValue& local,
++                             const base::DictValue& remote);
++IdMap ComputeGroupAliases(const base::DictValue& local,
++                          const base::DictValue& remote);
++
++// Troca os ids de `snapshot` usando os mapas (ids ausentes ficam iguais).
++base::DictValue RenameIds(const base::DictValue& snapshot,
++                          const IdMap& bookmark_ids,
++                          const IdMap& group_ids);
++
++}  // namespace goatai_sync
++
++#endif  // CHROME_BROWSER_GOATAI_SYNC_GOATAI_SYNC_MERGE_H_
+diff --git a/chrome/browser/goatai_sync/goatai_sync_prefs.h b/chrome/browser/goatai_sync/goatai_sync_prefs.h
+new file mode 100644
+index 0000000000..b8ebf6f0f0
+--- /dev/null
++++ b/chrome/browser/goatai_sync/goatai_sync_prefs.h
+@@ -0,0 +1,32 @@
++// Copyright 2026 Goatai. All rights reserved.
++// Use of this source code is governed by a BSD-style license.
++
++#ifndef CHROME_BROWSER_GOATAI_SYNC_GOATAI_SYNC_PREFS_H_
++#define CHROME_BROWSER_GOATAI_SYNC_GOATAI_SYNC_PREFS_H_
++
++class PrefRegistrySimple;
++
++namespace goatai_sync {
++
++// Token do GitHub cifrado com o OSCrypt (base64 do ciphertext).
++inline constexpr char kTokenPref[] = "goatai.sync.token";
++// Login (usuário) do GitHub dono do token.
++inline constexpr char kLoginPref[] = "goatai.sync.login";
++// Nome do repositório privado usado para sincronizar.
++inline constexpr char kRepoPref[] = "goatai.sync.repo";
++// Client ID do OAuth App (device flow). Vazio = usa o embutido no build.
++inline constexpr char kClientIdPref[] = "goatai.sync.client_id";
++// Momento da última sincronização bem-sucedida.
++inline constexpr char kLastSyncPref[] = "goatai.sync.last_sync";
++
++inline constexpr char kDefaultRepoName[] = "goatai-sync";
++
++// Client ID do OAuth App "Goatai" (público: no device flow não há segredo).
++// A página permite trocar por outro (pref goatai.sync.client_id).
++inline constexpr char kBuiltinClientId[] = "Ov23ctyHFKJPkB13Lj2k";
++
++void RegisterProfilePrefs(PrefRegistrySimple* registry);
++
++}  // namespace goatai_sync
++
++#endif  // CHROME_BROWSER_GOATAI_SYNC_GOATAI_SYNC_PREFS_H_
+diff --git a/chrome/browser/goatai_sync/goatai_sync_service.cc b/chrome/browser/goatai_sync/goatai_sync_service.cc
+new file mode 100644
+index 0000000000..4e68bd55de
+--- /dev/null
++++ b/chrome/browser/goatai_sync/goatai_sync_service.cc
+@@ -0,0 +1,1464 @@
++// Copyright 2026 Goatai. All rights reserved.
++// Use of this source code is governed by a BSD-style license.
++
++#include "chrome/browser/goatai_sync/goatai_sync_service.h"
++
++#include <set>
++#include <utility>
++#include <vector>
++
++#include "base/base64.h"
++#include "base/command_line.h"
++#include "base/files/file_util.h"
++#include "base/files/important_file_writer.h"
++#include "base/functional/bind.h"
++#include "base/json/json_reader.h"
++#include "base/json/json_writer.h"
++#include "base/no_destructor.h"
++#include "base/task/sequenced_task_runner.h"
++#include "base/strings/escape.h"
++#include "base/strings/string_number_conversions.h"
++#include "base/strings/string_util.h"
++#include "base/strings/strcat.h"
++#include "base/strings/utf_string_conversions.h"
++#include "base/task/thread_pool.h"
++#include "base/uuid.h"
++#include "chrome/browser/browser_process.h"
++#include "chrome/browser/goatai_sync/goatai_sync_prefs.h"
++#include "chrome/browser/profiles/profile.h"
++#include "components/bookmarks/browser/bookmark_model.h"
++#include "components/bookmarks/browser/bookmark_node.h"
++#include "components/bookmarks/common/bookmark_metrics.h"
++#include "components/os_crypt/async/browser/os_crypt_async.h"
++#include "components/os_crypt/async/common/encryptor.h"
++#include "components/prefs/pref_registry_simple.h"
++#include "components/prefs/pref_service.h"
++#include "components/saved_tab_groups/public/goatai_tab_group_sync.h"
++#include "components/saved_tab_groups/public/saved_tab_group.h"
++#include "components/saved_tab_groups/public/saved_tab_group_tab.h"
++#include "net/base/load_flags.h"
++#include "net/base/net_errors.h"
++#include "net/base/network_interfaces.h"
++#include "net/http/http_response_headers.h"
++#include "net/traffic_annotation/network_traffic_annotation.h"
++#include "services/network/public/cpp/resource_request.h"
++#include "services/network/public/cpp/shared_url_loader_factory.h"
++#include "services/network/public/cpp/simple_url_loader.h"
++#include "services/network/public/mojom/url_response_head.mojom.h"
++#include "url/gurl.h"
++
++namespace goatai_sync {
++
++void RegisterProfilePrefs(PrefRegistrySimple* registry) {
++  registry->RegisterStringPref(kTokenPref, std::string());
++  registry->RegisterStringPref(kLoginPref, std::string());
++  registry->RegisterStringPref(kRepoPref, kDefaultRepoName);
++  registry->RegisterStringPref(kClientIdPref, std::string());
++  registry->RegisterTimePref(kLastSyncPref, base::Time());
++}
++
++}  // namespace goatai_sync
++
++namespace {
++
++using bookmarks::BookmarkModel;
++using bookmarks::BookmarkNode;
++
++constexpr char kStateFileName[] = "Goatai Sync.json";
++constexpr char kSyncFileName[] = "sync.json";
++constexpr char kApiBaseSwitch[] = "goatai-sync-api-base";
++constexpr char kOAuthBaseSwitch[] = "goatai-sync-oauth-base";
++constexpr char kDefaultApiBase[] = "https://api.github.com";
++constexpr char kDefaultOAuthBase[] = "https://github.com";
++constexpr size_t kMaxResponseBytes = 64 * 1024 * 1024;
++constexpr int kMaxAttempts = 4;
++constexpr base::TimeDelta kDebounce = base::Seconds(8);
++constexpr base::TimeDelta kStartupDelay = base::Seconds(4);
++constexpr base::TimeDelta kPollInterval = base::Minutes(3);
++
++// Meta info dos favoritos que vai junto (cor da pasta e favicon do pin).
++constexpr const char* kSyncedMetaKeys[] = {"goatai.color", "goatai.favicon"};
++
++constexpr net::NetworkTrafficAnnotationTag kTrafficAnnotation =
++    net::DefineNetworkTrafficAnnotation("goatai_sync", R"(
++        semantics {
++          sender: "Goatai Sync"
++          description: "Sincroniza favoritos, pastas de pins e grupos de abas
++              salvos com um repositório privado no GitHub do usuário."
++          trigger: "Login no GitHub em chrome://goatai-sync; depois, ao abrir
++              o navegador, após mudanças e periodicamente."
++          data: "Favoritos, pastas, grupos de abas e o token do GitHub."
++          destination: WEBSITE
++        }
++        policy {
++          cookies: "Não envia nem lê cookies."
++          settings: "Somente usuários que entraram com a conta do GitHub."
++        })");
++
++std::string ToJson(const base::DictValue& dict, bool pretty) {
++  std::string json;
++  base::JSONWriter::WriteWithOptions(
++      dict, pretty ? base::JSONWriter::OPTIONS_PRETTY_PRINT : 0, &json);
++  return json;
++}
++
++std::optional<base::DictValue> ParseDict(const std::string& json) {
++  return base::JSONReader::ReadDict(json, base::JSON_PARSE_RFC);
++}
++
++std::string GitHubMessage(const std::string& body) {
++  std::optional<base::DictValue> dict = ParseDict(body);
++  if (dict) {
++    if (const std::string* message = dict->FindString("message")) {
++      return *message;
++    }
++    if (const std::string* description =
++            dict->FindString("error_description")) {
++      return *description;
++    }
++  }
++  return body.substr(0, 200);
++}
++
++std::string HttpError(const std::string& what, int status,
++                      const std::string& body) {
++  return base::StrCat({what, " (HTTP ", base::NumberToString(status), "): ",
++                       GitHubMessage(body)});
++}
++
++std::string FormEncode(
++    const std::vector<std::pair<std::string, std::string>>& fields) {
++  std::string out;
++  for (const auto& [key, value] : fields) {
++    if (!out.empty()) {
++      out += "&";
++    }
++    out += base::EscapeQueryParamValue(key, /*use_plus=*/true);
++    out += "=";
++    out += base::EscapeQueryParamValue(value, /*use_plus=*/true);
++  }
++  return out;
++}
++
++const base::DictValue& SectionOf(const base::DictValue& snapshot,
++                                 const char* key) {
++  static const base::NoDestructor<base::DictValue> empty;
++  const base::DictValue* dict = snapshot.FindDict(key);
++  return dict ? *dict : *empty;
++}
++
++bool SnapshotIsEmpty(const base::DictValue& snapshot) {
++  return SectionOf(snapshot, goatai_sync::kBookmarksKey).empty() &&
++         SectionOf(snapshot, goatai_sync::kGroupsKey).empty();
++}
++
++goatai_sync::IdMap ReadIdMap(const base::DictValue* dict) {
++  goatai_sync::IdMap out;
++  if (!dict) {
++    return out;
++  }
++  for (const auto [key, value] : *dict) {
++    if (value.is_string()) {
++      out[key] = value.GetString();
++    }
++  }
++  return out;
++}
++
++base::DictValue WriteIdMap(const goatai_sync::IdMap& map) {
++  base::DictValue out;
++  for (const auto& [key, value] : map) {
++    out.Set(key, value);
++  }
++  return out;
++}
++
++goatai_sync::IdMap Reverse(const goatai_sync::IdMap& map) {
++  goatai_sync::IdMap out;
++  for (const auto& [key, value] : map) {
++    out[value] = key;
++  }
++  return out;
++}
++
++std::optional<base::DictValue> ReadStateFile(const base::FilePath& path) {
++  std::string json;
++  if (!base::ReadFileToString(path, &json)) {
++    return std::nullopt;
++  }
++  return ParseDict(json);
++}
++
++void WriteStateFile(const base::FilePath& path, const std::string& json) {
++  base::ImportantFileWriter::WriteFileAtomically(path, json);
++}
++
++void DeleteStateFile(const base::FilePath& path) {
++  base::DeleteFile(path);
++}
++
++base::DictValue GroupIdentity(const base::DictValue& group) {
++  base::DictValue out = group.Clone();
++  out.Remove("titles");
++  return out;
++}
++
++}  // namespace
++
++GoataiSyncService::GoataiSyncService(
++    Profile* profile,
++    BookmarkModel* bookmark_model,
++    tab_groups::TabGroupSyncService* tab_group_service)
++    : profile_(profile),
++      bookmark_model_(bookmark_model),
++      tab_group_service_(tab_group_service),
++      state_path_(profile->GetPath().AppendASCII(kStateFileName)),
++      file_task_runner_(base::ThreadPool::CreateSequencedTaskRunner(
++          {base::MayBlock(), base::TaskPriority::USER_VISIBLE,
++           base::TaskShutdownBehavior::BLOCK_SHUTDOWN})),
++      base_(goatai_sync::EmptySnapshot()) {
++  if (bookmark_model_) {
++    bookmark_model_->AddObserver(this);
++    bookmarks_loaded_ = bookmark_model_->loaded();
++  }
++  if (tab_group_service_) {
++    // Chama OnInitialized() na hora se o serviço já estiver pronto.
++    tab_group_observation_.Observe(tab_group_service_.get());
++  } else {
++    groups_ready_ = true;
++  }
++  LoadState();
++  LoadToken();
++}
++
++GoataiSyncService::~GoataiSyncService() = default;
++
++void GoataiSyncService::Shutdown() {
++  debounce_timer_.Stop();
++  poll_timer_.Stop();
++  device_poll_timer_.Stop();
++  loaders_.clear();
++  tab_group_observation_.Reset();
++  if (bookmark_model_) {
++    bookmark_model_->RemoveObserver(this);
++    bookmark_model_ = nullptr;
++  }
++  tab_group_service_ = nullptr;
++  weak_factory_.InvalidateWeakPtrs();
++}
++
++void GoataiSyncService::AddObserver(Observer* observer) {
++  observers_.AddObserver(observer);
++}
++
++void GoataiSyncService::RemoveObserver(Observer* observer) {
++  observers_.RemoveObserver(observer);
++}
++
++// ---------------------------------------------------------------------------
++// Status / ações da página.
++
++base::DictValue GoataiSyncService::GetStatus() const {
++  base::DictValue status;
++  PrefService* prefs = profile_->GetPrefs();
++  switch (auth_state_) {
++    case AuthState::kSignedOut:
++      status.Set("state", "signed_out");
++      break;
++    case AuthState::kAwaitingUser:
++      status.Set("state", "awaiting");
++      break;
++    case AuthState::kSignedIn:
++      status.Set("state", "signed_in");
++      break;
++  }
++  const std::string login = prefs->GetString(goatai_sync::kLoginPref);
++  status.Set("login", login);
++  status.Set("repo", RepoName());
++  status.Set("repo_url",
++             login.empty() ? std::string()
++                           : base::StrCat({"https://github.com/", login, "/",
++                                           RepoName()}));
++  status.Set("user_code", user_code_);
++  status.Set("verification_uri", verification_uri_);
++  status.Set("syncing", syncing_);
++  status.Set("error", last_error_);
++  status.Set("client_id", prefs->GetString(goatai_sync::kClientIdPref));
++  status.Set("has_client_id", !ClientId().empty());
++  status.Set("builtin_client_id", std::string(goatai_sync::kBuiltinClientId));
++  const base::Time last_sync = prefs->GetTime(goatai_sync::kLastSyncPref);
++  status.Set("last_sync",
++             last_sync.is_null() ? 0.0
++                                 : last_sync.InMillisecondsFSinceUnixEpoch());
++  status.Set("bookmarks", static_cast<int>(
++                              SectionOf(base_, goatai_sync::kBookmarksKey)
++                                  .size()));
++  status.Set("groups", static_cast<int>(
++                           SectionOf(base_, goatai_sync::kGroupsKey).size()));
++  status.Set("ready", IsReady());
++  return status;
++}
++
++void GoataiSyncService::SetClientId(const std::string& client_id) {
++  profile_->GetPrefs()->SetString(
++      goatai_sync::kClientIdPref,
++      std::string(base::TrimWhitespaceASCII(client_id, base::TRIM_ALL)));
++  NotifyStatus();
++}
++
++void GoataiSyncService::SetRepoName(const std::string& repo) {
++  std::string name(base::TrimWhitespaceASCII(repo, base::TRIM_ALL));
++  if (name.empty()) {
++    name = goatai_sync::kDefaultRepoName;
++  }
++  for (char c : name) {
++    if (!base::IsAsciiAlphaNumeric(c) && c != '-' && c != '_' && c != '.') {
++      SetError("Nome de repositório inválido.");
++      return;
++    }
++  }
++  if (name == RepoName()) {
++    return;
++  }
++  profile_->GetPrefs()->SetString(goatai_sync::kRepoPref, name);
++  // Outro repo: recomeça como primeira sincronização (sem perder nada local).
++  ResetState();
++  repo_ready_ = false;
++  NotifyStatus();
++  if (auth_state_ == AuthState::kSignedIn) {
++    SyncNow();
++  }
++}
++
++void GoataiSyncService::SyncNow() {
++  if (auth_state_ != AuthState::kSignedIn) {
++    return;
++  }
++  StartSync(0);
++}
++
++void GoataiSyncService::SetError(const std::string& error) {
++  last_error_ = error;
++  if (!error.empty()) {
++    LOG(WARNING) << "Goatai Sync: " << error;
++  }
++  NotifyStatus();
++}
++
++void GoataiSyncService::NotifyStatus() {
++  for (Observer& observer : observers_) {
++    observer.OnGoataiSyncStatusChanged();
++  }
++}
++
++// ---------------------------------------------------------------------------
++// HTTP.
++
++GURL GoataiSyncService::ApiUrl(const std::string& path) const {
++  const base::CommandLine* command_line =
++      base::CommandLine::ForCurrentProcess();
++  std::string base = command_line->HasSwitch(kApiBaseSwitch)
++                         ? command_line->GetSwitchValueASCII(kApiBaseSwitch)
++                         : std::string(kDefaultApiBase);
++  return GURL(base + path);
++}
++
++GURL GoataiSyncService::OAuthUrl(const std::string& path) const {
++  const base::CommandLine* command_line =
++      base::CommandLine::ForCurrentProcess();
++  std::string base = command_line->HasSwitch(kOAuthBaseSwitch)
++                         ? command_line->GetSwitchValueASCII(kOAuthBaseSwitch)
++                         : std::string(kDefaultOAuthBase);
++  return GURL(base + path);
++}
++
++std::string GoataiSyncService::ClientId() const {
++  const std::string configured =
++      profile_->GetPrefs()->GetString(goatai_sync::kClientIdPref);
++  return configured.empty() ? std::string(goatai_sync::kBuiltinClientId)
++                            : configured;
++}
++
++std::string GoataiSyncService::RepoName() const {
++  const std::string name =
++      profile_->GetPrefs()->GetString(goatai_sync::kRepoPref);
++  return name.empty() ? std::string(goatai_sync::kDefaultRepoName) : name;
++}
++
++std::string GoataiSyncService::RepoPath() const {
++  return base::StrCat(
++      {"/repos/", profile_->GetPrefs()->GetString(goatai_sync::kLoginPref),
++       "/", RepoName()});
++}
++
++void GoataiSyncService::Request(const std::string& method,
++                                const GURL& url,
++                                const std::string& body,
++                                const std::string& content_type,
++                                const std::string& accept,
++                                bool authorized,
++                                const std::string& if_none_match,
++                                HttpCallback callback) {
++  auto request = std::make_unique<network::ResourceRequest>();
++  request->method = method;
++  request->url = url;
++  request->credentials_mode = network::mojom::CredentialsMode::kOmit;
++  request->headers.SetHeader("Accept", accept);
++  request->headers.SetHeader("User-Agent", "Goatai");
++  if (url.host() == "api.github.com") {
++    request->headers.SetHeader("X-GitHub-Api-Version", "2022-11-28");
++  }
++  if (authorized && !token_.empty()) {
++    request->headers.SetHeader("Authorization",
++                               base::StrCat({"Bearer ", token_}));
++  }
++  if (!if_none_match.empty()) {
++    request->headers.SetHeader("If-None-Match", if_none_match);
++  }
++  // Nada de cache HTTP: o estado remoto precisa ser o atual.
++  request->load_flags = net::LOAD_BYPASS_CACHE | net::LOAD_DISABLE_CACHE;
++
++  std::unique_ptr<network::SimpleURLLoader> loader =
++      network::SimpleURLLoader::Create(std::move(request), kTrafficAnnotation);
++  loader->SetAllowHttpErrorResults(true);
++  loader->SetTimeoutDuration(base::Seconds(60));
++  if (!body.empty() || method == "POST" || method == "PUT") {
++    loader->AttachStringForUpload(body, content_type);
++  }
++  loaders_.push_front(std::move(loader));
++  auto it = loaders_.begin();
++  (*it)->DownloadToString(
++      profile_->GetURLLoaderFactory().get(),
++      base::BindOnce(&GoataiSyncService::OnRequestDone,
++                     weak_factory_.GetWeakPtr(), it, std::move(callback)),
++      kMaxResponseBytes);
++}
++
++void GoataiSyncService::OnRequestDone(
++    std::list<std::unique_ptr<network::SimpleURLLoader>>::iterator loader_it,
++    HttpCallback callback,
++    std::optional<std::string> body) {
++  std::unique_ptr<network::SimpleURLLoader> loader = std::move(*loader_it);
++  loaders_.erase(loader_it);
++  HttpResponse response;
++  response.net_error = loader->NetError();
++  if (loader->ResponseInfo() && loader->ResponseInfo()->headers) {
++    const net::HttpResponseHeaders* headers =
++        loader->ResponseInfo()->headers.get();
++    response.status = headers->response_code();
++    response.etag = headers->GetNormalizedHeader("ETag").value_or("");
++  }
++  response.body = std::move(body).value_or(std::string());
++  // 304 chega como erro de rede em alguns caminhos; o status basta.
++  if (response.status > 0) {
++    response.net_error = net::OK;
++  }
++  std::move(callback).Run(std::move(response));
++}
++
++// ---------------------------------------------------------------------------
++// Token e login.
++
++void GoataiSyncService::EnsureEncryptor(
++    base::OnceCallback<void(bool)> callback) {
++  if (encryptor_) {
++    std::move(callback).Run(true);
++    return;
++  }
++  os_crypt_async::OSCryptAsync* os_crypt =
++      g_browser_process ? g_browser_process->os_crypt_async() : nullptr;
++  if (!os_crypt) {
++    std::move(callback).Run(false);
++    return;
++  }
++  os_crypt->GetInstance(base::BindOnce(
++      [](base::WeakPtr<GoataiSyncService> self,
++         base::OnceCallback<void(bool)> callback,
++         scoped_refptr<os_crypt_async::Encryptor> encryptor) {
++        if (!self) {
++          return;
++        }
++        self->encryptor_ = std::move(encryptor);
++        std::move(callback).Run(self->encryptor_ != nullptr);
++      },
++      weak_factory_.GetWeakPtr(), std::move(callback)));
++}
++
++void GoataiSyncService::LoadToken() {
++  EnsureEncryptor(base::BindOnce(
++      [](base::WeakPtr<GoataiSyncService> self, bool ok) {
++        if (!self) {
++          return;
++        }
++        self->token_loaded_ = true;
++        const std::string stored =
++            self->profile_->GetPrefs()->GetString(goatai_sync::kTokenPref);
++        std::string cipher;
++        std::string plain;
++        if (ok && !stored.empty() && base::Base64Decode(stored, &cipher) &&
++            self->encryptor_->DecryptString(cipher, &plain) && !plain.empty()) {
++          self->token_ = plain;
++          self->auth_state_ = AuthState::kSignedIn;
++        }
++        self->NotifyStatus();
++        self->MaybeStartupSync();
++      },
++      weak_factory_.GetWeakPtr()));
++}
++
++void GoataiSyncService::StoreToken(const std::string& token) {
++  token_ = token;
++  EnsureEncryptor(base::BindOnce(
++      [](base::WeakPtr<GoataiSyncService> self, std::string token, bool ok) {
++        if (!self) {
++          return;
++        }
++        std::string cipher;
++        if (!ok || !self->encryptor_->EncryptString(token, &cipher)) {
++          self->SetError("Não foi possível cifrar o token do GitHub.");
++          return;
++        }
++        self->profile_->GetPrefs()->SetString(goatai_sync::kTokenPref,
++                                              base::Base64Encode(cipher));
++      },
++      weak_factory_.GetWeakPtr(), token));
++}
++
++void GoataiSyncService::StartSignIn() {
++  const std::string client_id = ClientId();
++  if (client_id.empty()) {
++    SetError(
++        "Informe o Client ID do OAuth App do GitHub (veja \"Configurar\").");
++    return;
++  }
++  device_poll_timer_.Stop();
++  last_error_.clear();
++  Request("POST", OAuthUrl("/login/device/code"),
++          FormEncode({{"client_id", client_id}, {"scope", "repo"}}),
++          "application/x-www-form-urlencoded", "application/json",
++          /*authorized=*/false, std::string(),
++          base::BindOnce(&GoataiSyncService::OnDeviceCode,
++                         weak_factory_.GetWeakPtr()));
++}
++
++void GoataiSyncService::OnDeviceCode(HttpResponse response) {
++  if (response.net_error != net::OK) {
++    SetError(base::StrCat({"Falha de rede ao falar com o GitHub (",
++                           net::ErrorToString(response.net_error), ")."}));
++    return;
++  }
++  std::optional<base::DictValue> dict = ParseDict(response.body);
++  const std::string* device_code =
++      dict ? dict->FindString("device_code") : nullptr;
++  const std::string* user_code = dict ? dict->FindString("user_code") : nullptr;
++  const std::string* uri = dict ? dict->FindString("verification_uri") : nullptr;
++  if (response.status != 200 || !device_code || !user_code || !uri) {
++    SetError(HttpError("O GitHub recusou o login", response.status,
++                       response.body));
++    return;
++  }
++  device_code_ = *device_code;
++  user_code_ = *user_code;
++  verification_uri_ = *uri;
++  poll_interval_ = base::Seconds(dict->FindInt("interval").value_or(5));
++  device_expires_ =
++      base::Time::Now() + base::Seconds(dict->FindInt("expires_in").value_or(900));
++  auth_state_ = AuthState::kAwaitingUser;
++  NotifyStatus();
++  device_poll_timer_.Start(FROM_HERE, poll_interval_,
++                           base::BindOnce(&GoataiSyncService::PollDeviceToken,
++                                          weak_factory_.GetWeakPtr()));
++}
++
++void GoataiSyncService::PollDeviceToken() {
++  if (auth_state_ != AuthState::kAwaitingUser) {
++    return;
++  }
++  if (base::Time::Now() > device_expires_) {
++    CancelSignIn();
++    SetError("O código expirou. Tente entrar de novo.");
++    return;
++  }
++  Request("POST", OAuthUrl("/login/oauth/access_token"),
++          FormEncode({{"client_id", ClientId()},
++                      {"device_code", device_code_},
++                      {"grant_type",
++                       "urn:ietf:params:oauth:grant-type:device_code"}}),
++          "application/x-www-form-urlencoded", "application/json",
++          /*authorized=*/false, std::string(),
++          base::BindOnce(&GoataiSyncService::OnDeviceToken,
++                         weak_factory_.GetWeakPtr()));
++}
++
++void GoataiSyncService::OnDeviceToken(HttpResponse response) {
++  if (auth_state_ != AuthState::kAwaitingUser) {
++    return;
++  }
++  std::optional<base::DictValue> dict = ParseDict(response.body);
++  const std::string* token = dict ? dict->FindString("access_token") : nullptr;
++  if (token && !token->empty()) {
++    device_code_.clear();
++    VerifyToken(*token);
++    return;
++  }
++  const std::string* error = dict ? dict->FindString("error") : nullptr;
++  const std::string code = error ? *error : std::string();
++  if (code == "slow_down") {
++    poll_interval_ += base::Seconds(5);
++  } else if (code == "expired_token" || code == "access_denied" ||
++             code == "incorrect_client_credentials" ||
++             code == "unsupported_grant_type" ||
++             code == "device_flow_disabled") {
++    CancelSignIn();
++    SetError(code == "access_denied" ? "Login cancelado no GitHub."
++                                     : HttpError("O GitHub recusou o login",
++                                                 response.status,
++                                                 response.body));
++    return;
++  }
++  // authorization_pending, falha de rede etc.: tenta de novo.
++  device_poll_timer_.Start(FROM_HERE, poll_interval_,
++                           base::BindOnce(&GoataiSyncService::PollDeviceToken,
++                                          weak_factory_.GetWeakPtr()));
++}
++
++void GoataiSyncService::CancelSignIn() {
++  device_poll_timer_.Stop();
++  device_code_.clear();
++  user_code_.clear();
++  verification_uri_.clear();
++  if (auth_state_ == AuthState::kAwaitingUser) {
++    auth_state_ = AuthState::kSignedOut;
++  }
++  NotifyStatus();
++}
++
++void GoataiSyncService::SignInWithToken(const std::string& token) {
++  const std::string trimmed(base::TrimWhitespaceASCII(token, base::TRIM_ALL));
++  if (trimmed.empty()) {
++    SetError("Token vazio.");
++    return;
++  }
++  CancelSignIn();
++  VerifyToken(trimmed);
++}
++
++void GoataiSyncService::VerifyToken(const std::string& token) {
++  const std::string previous = token_;
++  token_ = token;
++  Request("GET", ApiUrl("/user"), std::string(), std::string(),
++          "application/vnd.github+json", /*authorized=*/true, std::string(),
++          base::BindOnce(&GoataiSyncService::OnUser,
++                         weak_factory_.GetWeakPtr(), token));
++  token_ = previous;
++}
++
++void GoataiSyncService::OnUser(const std::string& token,
++                               HttpResponse response) {
++  std::optional<base::DictValue> dict = ParseDict(response.body);
++  const std::string* login = dict ? dict->FindString("login") : nullptr;
++  if (response.status != 200 || !login || login->empty()) {
++    auth_state_ = token_.empty() ? AuthState::kSignedOut : auth_state_;
++    user_code_.clear();
++    verification_uri_.clear();
++    SetError(response.net_error != net::OK
++                 ? base::StrCat({"Falha de rede ao falar com o GitHub (",
++                                 net::ErrorToString(response.net_error), ")."})
++                 : HttpError("Token recusado pelo GitHub", response.status,
++                             response.body));
++    return;
++  }
++  PrefService* prefs = profile_->GetPrefs();
++  if (prefs->GetString(goatai_sync::kLoginPref) != *login) {
++    // Outra conta: a base antiga não vale para o repo novo.
++    ResetState();
++  }
++  prefs->SetString(goatai_sync::kLoginPref, *login);
++  StoreToken(token);
++  user_code_.clear();
++  verification_uri_.clear();
++  auth_state_ = AuthState::kSignedIn;
++  repo_ready_ = false;
++  last_error_.clear();
++  NotifyStatus();
++  StartSync(0);
++}
++
++void GoataiSyncService::SignOut() {
++  CancelSignIn();
++  token_.clear();
++  auth_state_ = AuthState::kSignedOut;
++  repo_ready_ = false;
++  poll_timer_.Stop();
++  debounce_timer_.Stop();
++  PrefService* prefs = profile_->GetPrefs();
++  prefs->ClearPref(goatai_sync::kTokenPref);
++  prefs->ClearPref(goatai_sync::kLoginPref);
++  prefs->ClearPref(goatai_sync::kLastSyncPref);
++  // Os favoritos e grupos locais ficam; só a base do merge é descartada.
++  ResetState();
++  last_error_.clear();
++  NotifyStatus();
++}
++
++// ---------------------------------------------------------------------------
++// Estado persistido.
++
++void GoataiSyncService::LoadState() {
++  file_task_runner_->PostTaskAndReplyWithResult(
++      FROM_HERE, base::BindOnce(&ReadStateFile, state_path_),
++      base::BindOnce(&GoataiSyncService::OnStateLoaded,
++                     weak_factory_.GetWeakPtr()));
++}
++
++void GoataiSyncService::OnStateLoaded(std::optional<base::DictValue> state) {
++  state_loaded_ = true;
++  if (state) {
++    if (const base::DictValue* base = state->FindDict("base")) {
++      base_ = base->Clone();
++      has_base_ = true;
++    }
++    bookmark_aliases_ = ReadIdMap(state->FindDict("bookmark_aliases"));
++    group_aliases_ = ReadIdMap(state->FindDict("group_aliases"));
++    if (const std::string* sha = state->FindString("sha")) {
++      remote_sha_ = *sha;
++    }
++    if (const std::string* etag = state->FindString("etag")) {
++      remote_etag_ = *etag;
++    }
++  }
++  NotifyStatus();
++  MaybeStartupSync();
++}
++
++void GoataiSyncService::SaveState() {
++  base::DictValue state;
++  state.Set("base", base_.Clone());
++  state.Set("bookmark_aliases", WriteIdMap(bookmark_aliases_));
++  state.Set("group_aliases", WriteIdMap(group_aliases_));
++  state.Set("sha", remote_sha_);
++  state.Set("etag", remote_etag_);
++  file_task_runner_->PostTask(
++      FROM_HERE,
++      base::BindOnce(&WriteStateFile, state_path_, ToJson(state, false)));
++}
++
++void GoataiSyncService::ResetState() {
++  base_ = goatai_sync::EmptySnapshot();
++  has_base_ = false;
++  bookmark_aliases_.clear();
++  group_aliases_.clear();
++  remote_sha_.clear();
++  remote_etag_.clear();
++  file_task_runner_->PostTask(FROM_HERE,
++                              base::BindOnce(&DeleteStateFile, state_path_));
++}
++
++// ---------------------------------------------------------------------------
++// Observadores locais.
++
++void GoataiSyncService::BookmarkModelLoaded(bool ids_reassigned) {
++  bookmarks_loaded_ = true;
++  MaybeStartupSync();
++}
++
++void GoataiSyncService::BookmarkModelChanged() {
++  OnLocalChange();
++}
++
++void GoataiSyncService::BookmarkNodeFaviconChanged(const BookmarkNode* node) {
++  // Favicons carregados do banco não são mudanças do usuário.
++}
++
++void GoataiSyncService::BookmarkMetaInfoChanged(const BookmarkNode* node) {
++  OnLocalChange();
++}
++
++void GoataiSyncService::OnInitialized() {
++  groups_ready_ = true;
++  MaybeStartupSync();
++}
++
++void GoataiSyncService::OnWillBeDestroyed() {
++  tab_group_observation_.Reset();
++  tab_group_service_ = nullptr;
++}
++
++void GoataiSyncService::OnTabGroupAdded(const tab_groups::SavedTabGroup& group,
++                                        tab_groups::TriggerSource source) {
++  OnLocalChange();
++}
++
++void GoataiSyncService::OnTabGroupUpdated(
++    const tab_groups::SavedTabGroup& group,
++    tab_groups::TriggerSource source) {
++  OnLocalChange();
++}
++
++void GoataiSyncService::OnTabGroupRemoved(
++    const tab_groups::LocalTabGroupID& local_id,
++    tab_groups::TriggerSource source) {
++  OnLocalChange();
++}
++
++void GoataiSyncService::OnTabGroupRemoved(const base::Uuid& sync_id,
++                                          tab_groups::TriggerSource source) {
++  OnLocalChange();
++}
++
++void GoataiSyncService::OnLocalChange() {
++  if (applying_ || auth_state_ != AuthState::kSignedIn || !IsReady()) {
++    return;
++  }
++  debounce_timer_.Start(
++      FROM_HERE, kDebounce,
++      base::BindOnce(&GoataiSyncService::OnLocalChangeDebounced,
++                     weak_factory_.GetWeakPtr()));
++}
++
++void GoataiSyncService::OnLocalChangeDebounced() {
++  // Mudanças que só refletem o que já foi sincronizado não vão para a rede.
++  if (has_base_ && BuildLocalSnapshot() == base_) {
++    return;
++  }
++  StartSync(0);
++}
++
++// ---------------------------------------------------------------------------
++// Ciclo de sincronização.
++
++bool GoataiSyncService::IsReady() const {
++  return bookmarks_loaded_ && groups_ready_ && state_loaded_ && token_loaded_;
++}
++
++void GoataiSyncService::MaybeStartupSync() {
++  if (!IsReady() || auth_state_ != AuthState::kSignedIn) {
++    return;
++  }
++  if (!poll_timer_.IsRunning()) {
++    poll_timer_.Start(FROM_HERE, kPollInterval,
++                      base::BindRepeating(&GoataiSyncService::SyncNow,
++                                          weak_factory_.GetWeakPtr()));
++    debounce_timer_.Start(FROM_HERE, kStartupDelay,
++                          base::BindOnce(&GoataiSyncService::SyncNow,
++                                         weak_factory_.GetWeakPtr()));
++  }
++}
++
++void GoataiSyncService::StartSync(int attempt) {
++  if (auth_state_ != AuthState::kSignedIn || token_.empty()) {
++    return;
++  }
++  if (!IsReady()) {
++    sync_pending_ = true;
++    return;
++  }
++  if (syncing_ && attempt == 0) {
++    sync_pending_ = true;
++    return;
++  }
++  if (attempt >= kMaxAttempts) {
++    FinishSync("O arquivo no GitHub mudou várias vezes durante o envio; "
++               "tente de novo.");
++    return;
++  }
++  syncing_ = true;
++  sync_pending_ = false;
++  NotifyStatus();
++  if (!poll_timer_.IsRunning()) {
++    poll_timer_.Start(FROM_HERE, kPollInterval,
++                      base::BindRepeating(&GoataiSyncService::SyncNow,
++                                          weak_factory_.GetWeakPtr()));
++  }
++  if (!repo_ready_) {
++    EnsureRepo(attempt);
++  } else {
++    FetchRemote(attempt);
++  }
++}
++
++void GoataiSyncService::EnsureRepo(int attempt) {
++  Request("GET", ApiUrl(RepoPath()), std::string(), std::string(),
++          "application/vnd.github+json", /*authorized=*/true, std::string(),
++          base::BindOnce(&GoataiSyncService::OnRepoChecked,
++                         weak_factory_.GetWeakPtr(), attempt));
++}
++
++void GoataiSyncService::OnRepoChecked(int attempt, HttpResponse response) {
++  if (response.net_error != net::OK) {
++    FinishSync(base::StrCat({"Sem conexão com o GitHub (",
++                             net::ErrorToString(response.net_error), ")."}));
++    return;
++  }
++  if (response.status == 200) {
++    std::optional<base::DictValue> dict = ParseDict(response.body);
++    if (dict && dict->FindBool("private") == false) {
++      FinishSync(base::StrCat({"O repositório ", RepoName(),
++                               " é público; por segurança o Goatai só "
++                               "sincroniza com repositório privado."}));
++      return;
++    }
++    repo_ready_ = true;
++    FetchRemote(attempt);
++    return;
++  }
++  if (response.status == 401) {
++    FinishSync("O GitHub recusou o token (sessão expirada?). Entre de novo.");
++    return;
++  }
++  if (response.status != 404) {
++    FinishSync(HttpError("Erro ao verificar o repositório", response.status,
++                         response.body));
++    return;
++  }
++  base::DictValue body;
++  body.Set("name", RepoName());
++  body.Set("private", true);
++  body.Set("auto_init", true);
++  body.Set("description",
++           "Goatai: favoritos, pastas de pins e grupos de abas sincronizados");
++  Request("POST", ApiUrl("/user/repos"), ToJson(body, false),
++          "application/json", "application/vnd.github+json",
++          /*authorized=*/true, std::string(),
++          base::BindOnce(&GoataiSyncService::OnRepoCreated,
++                         weak_factory_.GetWeakPtr(), attempt));
++}
++
++void GoataiSyncService::OnRepoCreated(int attempt, HttpResponse response) {
++  if (response.status != 201) {
++    FinishSync(HttpError("Não foi possível criar o repositório privado",
++                         response.status, response.body));
++    return;
++  }
++  repo_ready_ = true;
++  FetchRemote(attempt);
++}
++
++void GoataiSyncService::FetchRemote(int attempt) {
++  // ETag só se a base estiver em dia com ela (senão precisamos do conteúdo).
++  const std::string etag = has_base_ ? remote_etag_ : std::string();
++  Request("GET",
++          ApiUrl(base::StrCat({RepoPath(), "/contents/", kSyncFileName})),
++          std::string(), std::string(), "application/vnd.github.object+json",
++          /*authorized=*/true, etag,
++          base::BindOnce(&GoataiSyncService::OnRemoteFetched,
++                         weak_factory_.GetWeakPtr(), attempt));
++}
++
++void GoataiSyncService::OnRemoteFetched(int attempt, HttpResponse response) {
++  if (response.net_error != net::OK) {
++    FinishSync(base::StrCat({"Sem conexão com o GitHub (",
++                             net::ErrorToString(response.net_error), ")."}));
++    return;
++  }
++  if (response.status == 304 && has_base_) {
++    // Nada mudou no GitHub desde a última sincronização.
++    MergeAndPush(attempt, base_.Clone(), remote_sha_, remote_etag_);
++    return;
++  }
++  if (response.status == 404) {
++    // Repo novo: ainda não há sync.json.
++    MergeAndPush(attempt, goatai_sync::EmptySnapshot(), std::string(),
++                 std::string());
++    return;
++  }
++  if (response.status == 401) {
++    FinishSync("O GitHub recusou o token (sessão expirada?). Entre de novo.");
++    return;
++  }
++  std::optional<base::DictValue> dict = ParseDict(response.body);
++  const std::string* sha = dict ? dict->FindString("sha") : nullptr;
++  if (response.status != 200 || !sha) {
++    FinishSync(HttpError("Erro ao ler o sync.json", response.status,
++                         response.body));
++    return;
++  }
++  const std::string* encoding = dict->FindString("encoding");
++  const std::string* content = dict->FindString("content");
++  if (!encoding || *encoding != "base64" || !content || content->empty()) {
++    // Arquivo acima de 1 MB: a API não manda o conteúdo inline.
++    Request("GET",
++            ApiUrl(base::StrCat({RepoPath(), "/contents/", kSyncFileName})),
++            std::string(), std::string(), "application/vnd.github.raw+json",
++            /*authorized=*/true, std::string(),
++            base::BindOnce(&GoataiSyncService::OnRemoteRawFetched,
++                           weak_factory_.GetWeakPtr(), attempt, *sha));
++    return;
++  }
++  std::string cleaned;
++  base::RemoveChars(*content, "\n\r ", &cleaned);
++  std::string json;
++  if (!base::Base64Decode(cleaned, &json)) {
++    FinishSync("O sync.json do GitHub está corrompido (base64).");
++    return;
++  }
++  std::optional<base::DictValue> remote = ParseDict(json);
++  if (!remote) {
++    FinishSync("O sync.json do GitHub não é um JSON válido.");
++    return;
++  }
++  MergeAndPush(attempt, std::move(*remote), *sha, response.etag);
++}
++
++void GoataiSyncService::OnRemoteRawFetched(int attempt,
++                                           std::string sha,
++                                           HttpResponse response) {
++  if (response.status != 200) {
++    FinishSync(HttpError("Erro ao ler o sync.json", response.status,
++                         response.body));
++    return;
++  }
++  std::optional<base::DictValue> remote = ParseDict(response.body);
++  if (!remote) {
++    FinishSync("O sync.json do GitHub não é um JSON válido.");
++    return;
++  }
++  // Sem ETag aqui: a próxima consulta baixa de novo (arquivo grande é raro).
++  MergeAndPush(attempt, std::move(*remote), std::move(sha), std::string());
++}
++
++void GoataiSyncService::MergeAndPush(int attempt,
++                                     base::DictValue remote,
++                                     std::string sha,
++                                     std::string etag) {
++  if (!bookmark_model_) {
++    FinishSync(std::string());
++    return;
++  }
++  const int format = remote.FindInt("format").value_or(goatai_sync::kFormatVersion);
++  if (format > goatai_sync::kFormatVersion) {
++    FinishSync("O sync.json foi gravado por uma versão mais nova do Goatai; "
++               "atualize este PC.");
++    return;
++  }
++
++  base::DictValue local = BuildLocalSnapshot();
++  if (!has_base_ && !SnapshotIsEmpty(remote)) {
++    // Primeira sincronização deste PC: casa o que já existe dos dois lados
++    // para não duplicar (ex.: a pasta "Goatai Pins" criada em cada PC).
++    for (const auto& [local_id, remote_id] :
++         goatai_sync::ComputeBookmarkAliases(local, remote)) {
++      bookmark_aliases_[local_id] = remote_id;
++    }
++    for (const auto& [local_id, remote_id] :
++         goatai_sync::ComputeGroupAliases(local, remote)) {
++      group_aliases_[local_id] = remote_id;
++    }
++    local = BuildLocalSnapshot();
++  }
++
++  base::DictValue merged = goatai_sync::MergeSnapshots(base_, local, remote);
++  if (merged != local) {
++    ApplySnapshot(merged, local);
++    // O resultado aplicado é o que vale como estado local.
++    merged = goatai_sync::MergeSnapshots(base_, BuildLocalSnapshot(), remote);
++  }
++
++  remote_sha_ = sha;
++  remote_etag_ = etag;
++  if (merged == remote && !sha.empty()) {
++    base_ = std::move(merged);
++    has_base_ = true;
++    SaveState();
++    FinishSync(std::string());
++    return;
++  }
++
++  base::DictValue body;
++  body.Set("message",
++           base::StrCat({"Goatai Sync: ", net::GetHostName()}));
++  body.Set("content", base::Base64Encode(ToJson(merged, true)));
++  if (!sha.empty()) {
++    body.Set("sha", sha);
++  }
++  Request("PUT",
++          ApiUrl(base::StrCat({RepoPath(), "/contents/", kSyncFileName})),
++          ToJson(body, false), "application/json",
++          "application/vnd.github+json", /*authorized=*/true, std::string(),
++          base::BindOnce(&GoataiSyncService::OnPushed,
++                         weak_factory_.GetWeakPtr(), attempt,
++                         std::move(merged)));
++}
++
++void GoataiSyncService::OnPushed(int attempt,
++                                 base::DictValue merged,
++                                 HttpResponse response) {
++  if (response.status == 409 || response.status == 422 ||
++      response.status == 412) {
++    // Outro PC enviou antes: baixa de novo e refaz o merge.
++    remote_etag_.clear();
++    FetchRemote(attempt + 1);
++    return;
++  }
++  if (response.status != 200 && response.status != 201) {
++    FinishSync(response.net_error != net::OK
++                   ? base::StrCat({"Sem conexão com o GitHub (",
++                                   net::ErrorToString(response.net_error),
++                                   ")."})
++                   : HttpError("Erro ao enviar o sync.json", response.status,
++                               response.body));
++    return;
++  }
++  std::optional<base::DictValue> dict = ParseDict(response.body);
++  const std::string* sha =
++      dict ? dict->FindStringByDottedPath("content.sha") : nullptr;
++  remote_sha_ = sha ? *sha : std::string();
++  // O ETag do GET muda junto; a próxima consulta baixa uma vez e grava o novo.
++  remote_etag_.clear();
++  base_ = std::move(merged);
++  has_base_ = true;
++  SaveState();
++  FinishSync(std::string());
++}
++
++void GoataiSyncService::FinishSync(const std::string& error) {
++  syncing_ = false;
++  last_error_ = error;
++  if (error.empty()) {
++    profile_->GetPrefs()->SetTime(goatai_sync::kLastSyncPref,
++                                  base::Time::Now());
++  } else {
++    LOG(WARNING) << "Goatai Sync: " << error;
++  }
++  NotifyStatus();
++  if (sync_pending_) {
++    sync_pending_ = false;
++    debounce_timer_.Start(FROM_HERE, base::Seconds(1),
++                          base::BindOnce(&GoataiSyncService::SyncNow,
++                                         weak_factory_.GetWeakPtr()));
++  }
++}
++
++// ---------------------------------------------------------------------------
++// Snapshot local.
++
++std::string GoataiSyncService::BookmarkSyncId(const BookmarkNode* node) const {
++  const std::string id = node->uuid().AsLowercaseString();
++  auto it = bookmark_aliases_.find(id);
++  return it == bookmark_aliases_.end() ? id : it->second;
++}
++
++std::string GoataiSyncService::GroupSyncId(const base::Uuid& uuid) const {
++  const std::string id = uuid.AsLowercaseString();
++  auto it = group_aliases_.find(id);
++  return it == group_aliases_.end() ? id : it->second;
++}
++
++base::DictValue GoataiSyncService::BuildLocalSnapshot() const {
++  base::DictValue snapshot = goatai_sync::EmptySnapshot();
++  base::DictValue items;
++  base::DictValue children;
++
++  if (bookmark_model_ && bookmark_model_->loaded()) {
++    // Percorre as três raízes em profundidade.
++    std::vector<const BookmarkNode*> stack = {
++        bookmark_model_->bookmark_bar_node(), bookmark_model_->other_node(),
++        bookmark_model_->mobile_node()};
++    while (!stack.empty()) {
++      const BookmarkNode* folder = stack.back();
++      stack.pop_back();
++      const std::string folder_id =
++          folder->is_permanent_node() ? folder->uuid().AsLowercaseString()
++                                      : BookmarkSyncId(folder);
++      base::ListValue list;
++      for (const auto& child : folder->children()) {
++        const std::string id = BookmarkSyncId(child.get());
++        base::DictValue item;
++        item.Set("type", child->is_folder() ? "folder" : "url");
++        item.Set("title", base::UTF16ToUTF8(child->GetTitle()));
++        if (child->is_url()) {
++          item.Set("url", child->url().spec());
++        }
++        base::DictValue meta;
++        for (const char* key : kSyncedMetaKeys) {
++          std::string value;
++          if (child->GetMetaInfo(key, &value) && !value.empty()) {
++            meta.Set(key, value);
++          }
++        }
++        if (!meta.empty()) {
++          item.Set("meta", std::move(meta));
++        }
++        items.Set(id, std::move(item));
++        list.Append(id);
++        if (child->is_folder()) {
++          stack.push_back(child.get());
++        }
++      }
++      children.Set(folder_id, std::move(list));
++    }
++  }
++
++  base::DictValue groups;
++  if (tab_group_service_) {
++    for (const tab_groups::SavedTabGroup* group :
++         tab_group_service_->ReadAllGroups()) {
++      if (!group || group->is_shared_tab_group() || group->is_hidden() ||
++          group->saved_tabs().empty()) {
++        continue;
++      }
++      base::DictValue entry;
++      entry.Set("title", base::UTF16ToUTF8(group->title()));
++      entry.Set("color", static_cast<int>(group->color()));
++      base::ListValue urls;
++      base::ListValue titles;
++      for (const tab_groups::SavedTabGroupTab& tab : group->saved_tabs()) {
++        urls.Append(tab.url().spec());
++        titles.Append(base::UTF16ToUTF8(tab.title()));
++      }
++      entry.Set("urls", std::move(urls));
++      entry.Set("titles", std::move(titles));
++      groups.Set(GroupSyncId(group->saved_guid()), std::move(entry));
++    }
++  }
++
++  snapshot.Set(goatai_sync::kBookmarksKey, std::move(items));
++  snapshot.Set(goatai_sync::kChildrenKey, std::move(children));
++  snapshot.Set(goatai_sync::kGroupsKey, std::move(groups));
++  return snapshot;
++}
++
++// ---------------------------------------------------------------------------
++// Aplicação do estado combinado.
++
++void GoataiSyncService::ApplySnapshot(const base::DictValue& merged,
++                                      const base::DictValue& local) {
++  applying_ = true;
++  if (SectionOf(merged, goatai_sync::kBookmarksKey) !=
++          SectionOf(local, goatai_sync::kBookmarksKey) ||
++      SectionOf(merged, goatai_sync::kChildrenKey) !=
++          SectionOf(local, goatai_sync::kChildrenKey)) {
++    ApplyBookmarks(merged);
++  }
++  ApplyGroups(merged, local);
++  applying_ = false;
++}
++
++const BookmarkNode* GoataiSyncService::FindNode(
++    const std::string& sync_id,
++    const goatai_sync::IdMap& reverse) const {
++  auto it = reverse.find(sync_id);
++  const std::string& local_id = it == reverse.end() ? sync_id : it->second;
++  const base::Uuid uuid = base::Uuid::ParseCaseInsensitive(local_id);
++  if (!uuid.is_valid()) {
++    return nullptr;
++  }
++  return bookmark_model_->GetNodeByUuid(
++      uuid, BookmarkModel::NodeTypeForUuidLookup::kLocalOrSyncableNodes);
++}
++
++void GoataiSyncService::UpdateNode(const BookmarkNode* node,
++                                   const base::DictValue& item) {
++  if (const std::string* title = item.FindString("title")) {
++    const std::u16string title16 = base::UTF8ToUTF16(*title);
++    if (node->GetTitle() != title16) {
++      bookmark_model_->SetTitle(node, title16,
++                                bookmarks::metrics::BookmarkEditSource::kOther);
++    }
++  }
++  if (node->is_url()) {
++    if (const std::string* url = item.FindString("url")) {
++      const GURL gurl(*url);
++      if (gurl.is_valid() && node->url() != gurl) {
++        bookmark_model_->SetURL(node, gurl,
++                                bookmarks::metrics::BookmarkEditSource::kOther);
++      }
++    }
++  }
++  const base::DictValue* meta = item.FindDict("meta");
++  for (const char* key : kSyncedMetaKeys) {
++    const std::string* wanted = meta ? meta->FindString(key) : nullptr;
++    std::string current;
++    const bool has_current = node->GetMetaInfo(key, &current);
++    if (wanted && !wanted->empty()) {
++      if (!has_current || current != *wanted) {
++        bookmark_model_->SetNodeMetaInfo(node, key, *wanted);
++      }
++    } else if (has_current) {
++      bookmark_model_->DeleteNodeMetaInfo(node, key);
++    }
++  }
++}
++
++void GoataiSyncService::PlaceChildren(const BookmarkNode* folder,
++                                      const std::string& folder_id,
++                                      const base::DictValue& merged,
++                                      const goatai_sync::IdMap& reverse) {
++  const base::DictValue& items = SectionOf(merged, goatai_sync::kBookmarksKey);
++  const base::ListValue* list =
++      SectionOf(merged, goatai_sync::kChildrenKey).FindList(folder_id);
++  if (!list) {
++    return;
++  }
++  size_t index = 0;
++  for (const base::Value& value : *list) {
++    if (!value.is_string()) {
++      continue;
++    }
++    const std::string& id = value.GetString();
++    const base::DictValue* item = items.FindDict(id);
++    if (!item) {
++      continue;
++    }
++    const std::string* type = item->FindString("type");
++    const bool is_folder = type && *type == "folder";
++    const BookmarkNode* node = FindNode(id, reverse);
++    if (node && (node->is_permanent_node() || node->is_folder() != is_folder ||
++                 folder->HasAncestor(node))) {
++      continue;
++    }
++    if (!node) {
++      const base::Uuid uuid = base::Uuid::ParseCaseInsensitive(id);
++      BookmarkNode::MetaInfoMap meta_map;
++      if (const base::DictValue* meta = item->FindDict("meta")) {
++        for (const char* key : kSyncedMetaKeys) {
++          if (const std::string* meta_value = meta->FindString(key)) {
++            meta_map[key] = *meta_value;
++          }
++        }
++      }
++      const std::string* title = item->FindString("title");
++      const std::u16string title16 =
++          title ? base::UTF8ToUTF16(*title) : std::u16string();
++      const std::optional<base::Uuid> new_uuid =
++          uuid.is_valid() ? std::optional<base::Uuid>(uuid) : std::nullopt;
++      if (is_folder) {
++        node = bookmark_model_->AddFolder(folder, index, title16,
++                                          meta_map.empty() ? nullptr : &meta_map,
++                                          std::nullopt, new_uuid);
++      } else {
++        const std::string* url = item->FindString("url");
++        const GURL gurl(url ? *url : std::string());
++        if (!gurl.is_valid()) {
++          continue;
++        }
++        node = bookmark_model_->AddURL(folder, index, title16, gurl,
++                                       meta_map.empty() ? nullptr : &meta_map,
++                                       std::nullopt, new_uuid);
++      }
++      if (node && !uuid.is_valid()) {
++        // Id inválido no arquivo: passa a usar o UUID gerado aqui.
++        bookmark_aliases_[node->uuid().AsLowercaseString()] = id;
++      }
++    } else {
++      if (node->parent() != folder ||
++          folder->GetIndexOf(node).value_or(SIZE_MAX) != index) {
++        bookmark_model_->Move(node, folder, index);
++      }
++      UpdateNode(node, *item);
++    }
++    if (!node) {
++      continue;
++    }
++    ++index;
++    if (is_folder) {
++      PlaceChildren(node, id, merged, reverse);
++    }
++  }
++}
++
++void GoataiSyncService::ApplyBookmarks(const base::DictValue& merged) {
++  const goatai_sync::IdMap reverse = Reverse(bookmark_aliases_);
++  const std::vector<const BookmarkNode*> roots = {
++      bookmark_model_->bookmark_bar_node(), bookmark_model_->other_node(),
++      bookmark_model_->mobile_node()};
++
++  bookmark_model_->BeginExtensiveChanges();
++  for (const BookmarkNode* root : roots) {
++    PlaceChildren(root, root->uuid().AsLowercaseString(), merged, reverse);
++  }
++
++  // Remove o que não existe mais (de cima para baixo; filhos vão junto).
++  const base::DictValue& items = SectionOf(merged, goatai_sync::kBookmarksKey);
++  std::vector<base::Uuid> to_remove;
++  std::vector<const BookmarkNode*> stack(roots.begin(), roots.end());
++  while (!stack.empty()) {
++    const BookmarkNode* folder = stack.back();
++    stack.pop_back();
++    for (const auto& child : folder->children()) {
++      if (!items.contains(BookmarkSyncId(child.get()))) {
++        to_remove.push_back(child->uuid());
++      } else if (child->is_folder()) {
++        stack.push_back(child.get());
++      }
++    }
++  }
++  for (const base::Uuid& uuid : to_remove) {
++    const BookmarkNode* node = bookmark_model_->GetNodeByUuid(
++        uuid, BookmarkModel::NodeTypeForUuidLookup::kLocalOrSyncableNodes);
++    if (node && !node->is_permanent_node()) {
++      bookmark_aliases_.erase(uuid.AsLowercaseString());
++      bookmark_model_->Remove(node, bookmarks::metrics::BookmarkEditSource::kOther,
++                              FROM_HERE);
++    }
++  }
++  bookmark_model_->EndExtensiveChanges();
++}
++
++void GoataiSyncService::ApplyGroups(const base::DictValue& merged,
++                                    const base::DictValue& local) {
++  if (!tab_group_service_) {
++    return;
++  }
++  const base::DictValue& merged_groups =
++      SectionOf(merged, goatai_sync::kGroupsKey);
++  const base::DictValue& local_groups =
++      SectionOf(local, goatai_sync::kGroupsKey);
++  const goatai_sync::IdMap reverse = Reverse(group_aliases_);
++  auto local_uuid = [&](const std::string& sync_id) {
++    auto it = reverse.find(sync_id);
++    return base::Uuid::ParseCaseInsensitive(it == reverse.end() ? sync_id
++                                                                 : it->second);
++  };
++
++  for (const auto [id, value] : merged_groups) {
++    if (!value.is_dict()) {
++      continue;
++    }
++    const base::DictValue& group = value.GetDict();
++    const base::DictValue* current = local_groups.FindDict(id);
++    if (current && GroupIdentity(*current) == GroupIdentity(group)) {
++      continue;
++    }
++    const base::Uuid uuid = local_uuid(id);
++    if (!uuid.is_valid()) {
++      continue;
++    }
++    std::vector<tab_groups::GoataiGroupTab> tabs;
++    const base::ListValue* urls = group.FindList("urls");
++    const base::ListValue* titles = group.FindList("titles");
++    if (urls) {
++      for (size_t i = 0; i < urls->size(); ++i) {
++        const std::string* url = (*urls)[i].GetIfString();
++        if (!url || !GURL(*url).is_valid()) {
++          continue;
++        }
++        const std::string* title =
++            titles && i < titles->size() ? (*titles)[i].GetIfString() : nullptr;
++        tabs.push_back({GURL(*url), title ? base::UTF8ToUTF16(*title)
++                                          : base::UTF8ToUTF16(*url)});
++      }
++    }
++    int color = group.FindInt("color").value_or(0);
++    if (color < 0 ||
++        color >= static_cast<int>(tab_groups::TabGroupColorId::kNumEntries)) {
++      color = 0;
++    }
++    const std::string* title = group.FindString("title");
++    tab_groups::GoataiApplyRemoteGroup(
++        tab_group_service_, uuid,
++        title ? base::UTF8ToUTF16(*title) : std::u16string(),
++        static_cast<tab_groups::TabGroupColorId>(color), tabs);
++  }
++
++  for (const auto [id, value] : local_groups) {
++    if (merged_groups.contains(id)) {
++      continue;
++    }
++    const base::Uuid uuid = local_uuid(id);
++    if (uuid.is_valid()) {
++      group_aliases_.erase(uuid.AsLowercaseString());
++      tab_groups::GoataiRemoveRemoteGroup(tab_group_service_, uuid);
++    }
++  }
++}
+diff --git a/chrome/browser/goatai_sync/goatai_sync_service.h b/chrome/browser/goatai_sync/goatai_sync_service.h
+new file mode 100644
+index 0000000000..32637960f7
+--- /dev/null
++++ b/chrome/browser/goatai_sync/goatai_sync_service.h
+@@ -0,0 +1,242 @@
++// Copyright 2026 Goatai. All rights reserved.
++// Use of this source code is governed by a BSD-style license.
++
++#ifndef CHROME_BROWSER_GOATAI_SYNC_GOATAI_SYNC_SERVICE_H_
++#define CHROME_BROWSER_GOATAI_SYNC_GOATAI_SYNC_SERVICE_H_
++
++#include <list>
++#include <memory>
++#include <optional>
++#include <string>
++
++#include "base/files/file_path.h"
++#include "base/functional/callback.h"
++#include "base/memory/raw_ptr.h"
++#include "base/memory/scoped_refptr.h"
++#include "base/memory/weak_ptr.h"
++#include "base/observer_list.h"
++#include "base/observer_list_types.h"
++#include "base/scoped_observation.h"
++#include "base/time/time.h"
++#include "base/timer/timer.h"
++#include "base/values.h"
++#include "chrome/browser/goatai_sync/goatai_sync_merge.h"
++#include "components/bookmarks/browser/base_bookmark_model_observer.h"
++#include "components/keyed_service/core/keyed_service.h"
++#include "components/saved_tab_groups/public/tab_group_sync_service.h"
++#include "url/gurl.h"
++
++class Profile;
++
++namespace base {
++class SequencedTaskRunner;
++}
++
++namespace bookmarks {
++class BookmarkModel;
++class BookmarkNode;
++}  // namespace bookmarks
++
++namespace network {
++class SimpleURLLoader;
++}
++
++namespace os_crypt_async {
++class Encryptor;
++}
++
++// Goatai Sync: sincroniza favoritos (incluindo as pastas/pins do Goatai) e os
++// grupos de abas salvos com um repositório privado no GitHub do usuário.
++//
++// - Login pelo device flow do GitHub (ou token pessoal).
++// - O estado vai para `sync.json` no repo `goatai-sync` (um commit por
++//   alteração, então dá para ver o histórico e voltar versões).
++// - Merge de três vias por item (ver goatai_sync_merge.h), com a "base"
++//   guardada em `<perfil>/Goatai Sync.json`.
++// - Sincroniza ao abrir, alguns segundos após mudanças locais e a cada
++//   poucos minutos (consulta condicional com ETag).
++class GoataiSyncService : public KeyedService,
++                          public bookmarks::BaseBookmarkModelObserver,
++                          public tab_groups::TabGroupSyncService::Observer {
++ public:
++  class Observer : public base::CheckedObserver {
++   public:
++    virtual void OnGoataiSyncStatusChanged() = 0;
++  };
++
++  GoataiSyncService(Profile* profile,
++                    bookmarks::BookmarkModel* bookmark_model,
++                    tab_groups::TabGroupSyncService* tab_group_service);
++  GoataiSyncService(const GoataiSyncService&) = delete;
++  GoataiSyncService& operator=(const GoataiSyncService&) = delete;
++  ~GoataiSyncService() override;
++
++  // Estado para a página chrome://goatai-sync.
++  base::DictValue GetStatus() const;
++
++  void StartSignIn();
++  void CancelSignIn();
++  void SignInWithToken(const std::string& token);
++  void SignOut();
++  void SyncNow();
++  void SetClientId(const std::string& client_id);
++  void SetRepoName(const std::string& repo);
++
++  void AddObserver(Observer* observer);
++  void RemoveObserver(Observer* observer);
++
++  // KeyedService:
++  void Shutdown() override;
++
++  // bookmarks::BaseBookmarkModelObserver:
++  void BookmarkModelChanged() override;
++  void BookmarkModelLoaded(bool ids_reassigned) override;
++  void BookmarkNodeFaviconChanged(const bookmarks::BookmarkNode* node) override;
++  void BookmarkMetaInfoChanged(const bookmarks::BookmarkNode* node) override;
++
++  // tab_groups::TabGroupSyncService::Observer:
++  void OnInitialized() override;
++  void OnWillBeDestroyed() override;
++  void OnTabGroupAdded(const tab_groups::SavedTabGroup& group,
++                       tab_groups::TriggerSource source) override;
++  void OnTabGroupUpdated(const tab_groups::SavedTabGroup& group,
++                         tab_groups::TriggerSource source) override;
++  void OnTabGroupRemoved(const tab_groups::LocalTabGroupID& local_id,
++                         tab_groups::TriggerSource source) override;
++  void OnTabGroupRemoved(const base::Uuid& sync_id,
++                         tab_groups::TriggerSource source) override;
++
++ private:
++  enum class AuthState { kSignedOut, kAwaitingUser, kSignedIn };
++
++  struct HttpResponse {
++    int net_error = 0;
++    int status = 0;
++    std::string body;
++    std::string etag;
++  };
++  using HttpCallback = base::OnceCallback<void(HttpResponse)>;
++
++  // HTTP.
++  void Request(const std::string& method,
++               const GURL& url,
++               const std::string& body,
++               const std::string& content_type,
++               const std::string& accept,
++               bool authorized,
++               const std::string& if_none_match,
++               HttpCallback callback);
++  void OnRequestDone(std::list<std::unique_ptr<network::SimpleURLLoader>>::
++                         iterator loader_it,
++                     HttpCallback callback,
++                     std::optional<std::string> body);
++  GURL ApiUrl(const std::string& path) const;
++  GURL OAuthUrl(const std::string& path) const;
++  std::string ClientId() const;
++  std::string RepoName() const;
++  std::string RepoPath() const;
++
++  // Token / login.
++  void EnsureEncryptor(base::OnceCallback<void(bool)> callback);
++  void LoadToken();
++  void StoreToken(const std::string& token);
++  void PollDeviceToken();
++  void OnDeviceCode(HttpResponse response);
++  void OnDeviceToken(HttpResponse response);
++  void VerifyToken(const std::string& token);
++  void OnUser(const std::string& token, HttpResponse response);
++
++  // Estado persistido (base do merge).
++  void LoadState();
++  void OnStateLoaded(std::optional<base::DictValue> state);
++  void SaveState();
++  void ResetState();
++
++  // Ciclo de sincronização.
++  bool IsReady() const;
++  void MaybeStartupSync();
++  void OnLocalChange();
++  void OnLocalChangeDebounced();
++  void StartSync(int attempt);
++  void EnsureRepo(int attempt);
++  void OnRepoChecked(int attempt, HttpResponse response);
++  void OnRepoCreated(int attempt, HttpResponse response);
++  void FetchRemote(int attempt);
++  void OnRemoteFetched(int attempt, HttpResponse response);
++  void OnRemoteRawFetched(int attempt, std::string sha, HttpResponse response);
++  void MergeAndPush(int attempt,
++                    base::DictValue remote,
++                    std::string sha,
++                    std::string etag);
++  void OnPushed(int attempt, base::DictValue merged, HttpResponse response);
++  void FinishSync(const std::string& error);
++
++  // Snapshot local / aplicação.
++  base::DictValue BuildLocalSnapshot() const;
++  void ApplySnapshot(const base::DictValue& merged,
++                     const base::DictValue& local);
++  void ApplyBookmarks(const base::DictValue& merged);
++  void PlaceChildren(const bookmarks::BookmarkNode* folder,
++                     const std::string& folder_id,
++                     const base::DictValue& merged,
++                     const goatai_sync::IdMap& reverse);
++  void UpdateNode(const bookmarks::BookmarkNode* node,
++                  const base::DictValue& item);
++  const bookmarks::BookmarkNode* FindNode(const std::string& sync_id,
++                                          const goatai_sync::IdMap& reverse)
++      const;
++  void ApplyGroups(const base::DictValue& merged,
++                   const base::DictValue& local);
++  std::string BookmarkSyncId(const bookmarks::BookmarkNode* node) const;
++  std::string GroupSyncId(const base::Uuid& uuid) const;
++
++  void SetError(const std::string& error);
++  void NotifyStatus();
++
++  raw_ptr<Profile> profile_;
++  raw_ptr<bookmarks::BookmarkModel> bookmark_model_;
++  raw_ptr<tab_groups::TabGroupSyncService> tab_group_service_;
++  base::FilePath state_path_;
++  scoped_refptr<base::SequencedTaskRunner> file_task_runner_;
++
++  scoped_refptr<os_crypt_async::Encryptor> encryptor_;
++  std::list<std::unique_ptr<network::SimpleURLLoader>> loaders_;
++
++  AuthState auth_state_ = AuthState::kSignedOut;
++  std::string token_;
++  std::string device_code_;
++  std::string user_code_;
++  std::string verification_uri_;
++  base::TimeDelta poll_interval_ = base::Seconds(5);
++  base::Time device_expires_;
++  base::OneShotTimer device_poll_timer_;
++
++  bool bookmarks_loaded_ = false;
++  bool groups_ready_ = false;
++  bool state_loaded_ = false;
++  bool token_loaded_ = false;
++  bool repo_ready_ = false;
++  bool syncing_ = false;
++  bool sync_pending_ = false;
++  bool applying_ = false;
++  bool has_base_ = false;
++  std::string last_error_;
++
++  base::DictValue base_;
++  goatai_sync::IdMap bookmark_aliases_;
++  goatai_sync::IdMap group_aliases_;
++  std::string remote_sha_;
++  std::string remote_etag_;
++
++  base::OneShotTimer debounce_timer_;
++  base::RepeatingTimer poll_timer_;
++
++  base::ObserverList<Observer> observers_;
++  base::ScopedObservation<tab_groups::TabGroupSyncService,
++                          tab_groups::TabGroupSyncService::Observer>
++      tab_group_observation_{this};
++
++  base::WeakPtrFactory<GoataiSyncService> weak_factory_{this};
++};
++
++#endif  // CHROME_BROWSER_GOATAI_SYNC_GOATAI_SYNC_SERVICE_H_
+diff --git a/chrome/browser/goatai_sync/goatai_sync_service_factory.cc b/chrome/browser/goatai_sync/goatai_sync_service_factory.cc
+new file mode 100644
+index 0000000000..2e08a07342
+--- /dev/null
++++ b/chrome/browser/goatai_sync/goatai_sync_service_factory.cc
+@@ -0,0 +1,52 @@
++// Copyright 2026 Goatai. All rights reserved.
++// Use of this source code is governed by a BSD-style license.
++
++#include "chrome/browser/goatai_sync/goatai_sync_service_factory.h"
++
++#include "chrome/browser/bookmarks/bookmark_model_factory.h"
++#include "chrome/browser/goatai_sync/goatai_sync_service.h"
++#include "chrome/browser/profiles/profile.h"
++#include "chrome/browser/tab_group_sync/tab_group_sync_service_factory.h"
++
++// static
++GoataiSyncService* GoataiSyncServiceFactory::GetForProfile(Profile* profile) {
++  return static_cast<GoataiSyncService*>(
++      GetInstance()->GetServiceForBrowserContext(profile, /*create=*/true));
++}
++
++// static
++GoataiSyncServiceFactory* GoataiSyncServiceFactory::GetInstance() {
++  static base::NoDestructor<GoataiSyncServiceFactory> instance;
++  return instance.get();
++}
++
++GoataiSyncServiceFactory::GoataiSyncServiceFactory()
++    : ProfileKeyedServiceFactory(
++          "GoataiSyncService",
++          ProfileSelections::Builder()
++              .WithRegular(ProfileSelection::kOriginalOnly)
++              .WithGuest(ProfileSelection::kNone)
++              .WithSystem(ProfileSelection::kNone)
++              .Build()) {
++  DependsOn(BookmarkModelFactory::GetInstance());
++  DependsOn(tab_groups::TabGroupSyncServiceFactory::GetInstance());
++}
++
++GoataiSyncServiceFactory::~GoataiSyncServiceFactory() = default;
++
++std::unique_ptr<KeyedService>
++GoataiSyncServiceFactory::BuildServiceInstanceForBrowserContext(
++    content::BrowserContext* context) const {
++  Profile* profile = Profile::FromBrowserContext(context);
++  return std::make_unique<GoataiSyncService>(
++      profile, BookmarkModelFactory::GetForBrowserContext(profile),
++      tab_groups::TabGroupSyncServiceFactory::GetForProfile(profile));
++}
++
++bool GoataiSyncServiceFactory::ServiceIsCreatedWithBrowserContext() const {
++  return true;
++}
++
++bool GoataiSyncServiceFactory::ServiceIsNULLWhileTesting() const {
++  return true;
++}
+diff --git a/chrome/browser/goatai_sync/goatai_sync_service_factory.h b/chrome/browser/goatai_sync/goatai_sync_service_factory.h
+new file mode 100644
+index 0000000000..1c5ec7805d
+--- /dev/null
++++ b/chrome/browser/goatai_sync/goatai_sync_service_factory.h
+@@ -0,0 +1,33 @@
++// Copyright 2026 Goatai. All rights reserved.
++// Use of this source code is governed by a BSD-style license.
++
++#ifndef CHROME_BROWSER_GOATAI_SYNC_GOATAI_SYNC_SERVICE_FACTORY_H_
++#define CHROME_BROWSER_GOATAI_SYNC_GOATAI_SYNC_SERVICE_FACTORY_H_
++
++#include "base/no_destructor.h"
++#include "chrome/browser/profiles/profile_keyed_service_factory.h"
++
++class GoataiSyncService;
++class Profile;
++
++class GoataiSyncServiceFactory : public ProfileKeyedServiceFactory {
++ public:
++  static GoataiSyncService* GetForProfile(Profile* profile);
++  static GoataiSyncServiceFactory* GetInstance();
++
++  GoataiSyncServiceFactory(const GoataiSyncServiceFactory&) = delete;
++  GoataiSyncServiceFactory& operator=(const GoataiSyncServiceFactory&) = delete;
++
++ private:
++  friend base::NoDestructor<GoataiSyncServiceFactory>;
++
++  GoataiSyncServiceFactory();
++  ~GoataiSyncServiceFactory() override;
++
++  std::unique_ptr<KeyedService> BuildServiceInstanceForBrowserContext(
++      content::BrowserContext* context) const override;
++  bool ServiceIsCreatedWithBrowserContext() const override;
++  bool ServiceIsNULLWhileTesting() const override;
++};
++
++#endif  // CHROME_BROWSER_GOATAI_SYNC_GOATAI_SYNC_SERVICE_FACTORY_H_
+diff --git a/chrome/browser/profiles/chrome_browser_main_extra_parts_profiles.cc b/chrome/browser/profiles/chrome_browser_main_extra_parts_profiles.cc
+index 34bfc33220..c10ef0bbe6 100644
+--- a/chrome/browser/profiles/chrome_browser_main_extra_parts_profiles.cc
++++ b/chrome/browser/profiles/chrome_browser_main_extra_parts_profiles.cc
+@@ -49,6 +49,7 @@
+ #include "chrome/browser/bitmap_fetcher/bitmap_fetcher_service_factory.h"
+ #include "chrome/browser/bluetooth/bluetooth_chooser_context_factory.h"
+ #include "chrome/browser/bookmarks/bookmark_model_factory.h"
++#include "chrome/browser/goatai_sync/goatai_sync_service_factory.h"
+ #include "chrome/browser/breadcrumbs/breadcrumb_manager_keyed_service_factory.h"
+ #include "chrome/browser/browser_actuator/browser_actuator_service_factory.h"
+ #include "chrome/browser/browser_process.h"
+@@ -841,6 +842,7 @@ void ChromeBrowserMainExtraPartsProfiles::
+   BookmarkMergedSurfaceServiceFactory::GetInstance();
+ #endif
+   BookmarkModelFactory::GetInstance();
++  GoataiSyncServiceFactory::GetInstance();
+   BookmarkUndoServiceFactory::GetInstance();
+   if (breadcrumbs::IsEnabled(
+           g_browser_process ? g_browser_process->local_state() : nullptr)) {
+diff --git a/chrome/browser/resources/goatai_sync/app.css b/chrome/browser/resources/goatai_sync/app.css
+new file mode 100644
+index 0000000000..675397bdc9
+--- /dev/null
++++ b/chrome/browser/resources/goatai_sync/app.css
+@@ -0,0 +1,247 @@
++/* Goatai Sync — tema retrô vaporwave (quadrado, neon). */
++
++:root {
++  --bg: #0a0420;
++  --panel: rgba(16, 6, 42, .92);
++  --field: #12062b;
++  --cyan: #05d9e8;
++  --magenta: #ff2a6d;
++  --text: #e8f9ff;
++  --muted: #7dd3fc;
++}
++
++* {
++  border-radius: 0 !important;
++  box-sizing: border-box;
++}
++
++body {
++  background:
++    linear-gradient(rgba(5, 217, 232, .07) 1px, transparent 1px),
++    linear-gradient(90deg, rgba(5, 217, 232, .07) 1px, transparent 1px),
++    linear-gradient(180deg, rgba(255, 42, 109, .16), transparent 55%),
++    var(--bg);
++  background-attachment: fixed;
++  background-size: 28px 28px, 28px 28px, 100% 100%, 100% 100%;
++  color: var(--text);
++  font-family: 'DejaVu Sans Mono', 'Courier New', monospace;
++  font-size: 14px;
++  margin: 0;
++  min-height: 100vh;
++}
++
++main {
++  margin: 0 auto;
++  max-width: 720px;
++  padding: 40px 16px 64px;
++}
++
++header {
++  margin-bottom: 24px;
++}
++
++.brand {
++  color: var(--cyan);
++  font-size: 32px;
++  font-weight: bold;
++  letter-spacing: 6px;
++  text-shadow: 0 0 12px rgba(5, 217, 232, .7);
++}
++
++.brand span {
++  color: var(--magenta);
++  margin-left: 12px;
++  text-shadow: 0 0 12px rgba(255, 42, 109, .7);
++}
++
++.tagline {
++  color: var(--muted);
++  line-height: 1.5;
++}
++
++.card {
++  background: var(--panel);
++  border: 1px solid var(--cyan);
++  box-shadow: 0 0 18px rgba(5, 217, 232, .18);
++  margin-bottom: 18px;
++  padding: 18px 20px;
++}
++
++h2,
++summary {
++  color: var(--magenta);
++  font-size: 15px;
++  letter-spacing: 2px;
++  margin: 0 0 12px;
++  text-transform: uppercase;
++}
++
++summary {
++  cursor: pointer;
++  margin: 0;
++}
++
++details[open] summary {
++  margin-bottom: 14px;
++}
++
++p,
++li {
++  line-height: 1.55;
++}
++
++ul {
++  margin: 0 0 8px;
++  padding-left: 20px;
++}
++
++a {
++  color: var(--cyan);
++}
++
++code {
++  color: var(--cyan);
++}
++
++.muted {
++  color: var(--muted);
++  opacity: .85;
++}
++
++.notice {
++  border-left: 3px solid var(--magenta);
++  padding-left: 10px;
++}
++
++.error {
++  background: rgba(255, 42, 109, .12);
++  border: 1px solid var(--magenta);
++  color: #ffd1de;
++  padding: 10px 14px;
++}
++
++.actions {
++  display: flex;
++  flex-wrap: wrap;
++  gap: 10px;
++  margin: 14px 0 6px;
++}
++
++button,
++.button {
++  background: transparent;
++  border: 1px solid var(--cyan);
++  color: var(--cyan);
++  cursor: pointer;
++  display: inline-block;
++  font: inherit;
++  padding: 8px 16px;
++  text-decoration: none;
++}
++
++button:hover,
++.button:hover {
++  background: rgba(5, 217, 232, .14);
++}
++
++button.primary,
++.button.primary {
++  background: var(--magenta);
++  border-color: var(--magenta);
++  box-shadow: 0 0 12px rgba(255, 42, 109, .5);
++  color: #fff;
++}
++
++button.primary:hover,
++.button.primary:hover {
++  background: #ff4d86;
++}
++
++button:disabled {
++  cursor: default;
++  opacity: .5;
++}
++
++.code {
++  border: 1px dashed var(--magenta);
++  color: var(--magenta);
++  font-size: 34px;
++  font-weight: bold;
++  letter-spacing: 8px;
++  margin: 8px 0;
++  padding: 14px;
++  text-align: center;
++  text-shadow: 0 0 10px rgba(255, 42, 109, .6);
++  user-select: all;
++}
++
++dl {
++  display: grid;
++  gap: 8px 16px;
++  grid-template-columns: max-content 1fr;
++  margin: 0;
++}
++
++dt {
++  color: var(--muted);
++}
++
++dd {
++  margin: 0;
++  overflow-wrap: anywhere;
++}
++
++.field {
++  display: block;
++  margin-bottom: 16px;
++}
++
++.field > span {
++  display: block;
++  margin-bottom: 6px;
++}
++
++.row {
++  display: flex;
++  gap: 8px;
++}
++
++input {
++  background: var(--field);
++  border: 1px solid var(--cyan);
++  color: var(--text);
++  flex: 1;
++  font: inherit;
++  min-width: 0;
++  padding: 8px 10px;
++}
++
++input:focus {
++  box-shadow: 0 0 10px rgba(5, 217, 232, .5);
++  outline: none;
++}
++
++small {
++  display: block;
++  margin-top: 6px;
++}
++
++.blink {
++  animation: blink 1.4s steps(2) infinite;
++}
++
++@keyframes blink {
++  50% {
++    opacity: .35;
++  }
++}
++
++@media (max-width: 520px) {
++  dl {
++    grid-template-columns: 1fr;
++  }
++
++  .row {
++    flex-direction: column;
++  }
++}
+diff --git a/chrome/browser/resources/goatai_sync/app.js b/chrome/browser/resources/goatai_sync/app.js
+new file mode 100644
+index 0000000000..f3777c3b41
+--- /dev/null
++++ b/chrome/browser/resources/goatai_sync/app.js
+@@ -0,0 +1,115 @@
++// Goatai Sync — página chrome://goatai-sync.
++'use strict';
++
++const $ = (id) => document.getElementById(id);
++let current = {};
++
++function formatTime(ms) {
++  if (!ms) {
++    return 'nunca';
++  }
++  const date = new Date(ms);
++  const diff = (Date.now() - ms) / 1000;
++  let ago = '';
++  if (diff < 60) {
++    ago = 'agora há pouco';
++  } else if (diff < 3600) {
++    ago = `há ${Math.round(diff / 60)} min`;
++  } else {
++    ago = date.toLocaleString('pt-BR');
++    return ago;
++  }
++  return `${ago} (${date.toLocaleTimeString('pt-BR')})`;
++}
++
++function render(status) {
++  current = status || {};
++  const state = current.state || 'signed_out';
++  $('signedOut').hidden = state !== 'signed_out';
++  $('awaiting').hidden = state !== 'awaiting';
++  $('signedIn').hidden = state !== 'signed_in';
++
++  document.querySelectorAll('.repoName').forEach((el) => {
++    el.textContent = current.repo || 'goatai-sync';
++  });
++  $('noClientId').hidden = !!current.has_client_id;
++
++  $('userCode').textContent = current.user_code || '';
++  if (current.verification_uri) {
++    $('verifyLink').href = current.verification_uri;
++  }
++
++  $('login').textContent = current.login ? `@${current.login}` : '';
++  $('repoLink').textContent = current.login ?
++      `${current.login}/${current.repo}` : current.repo || '';
++  if (current.repo_url) {
++    $('repoLink').href = current.repo_url;
++  }
++  $('lastSync').textContent =
++      current.syncing ? 'sincronizando…' : formatTime(current.last_sync);
++  $('counts').textContent =
++      `${current.bookmarks || 0} favoritos/pastas, ${current.groups || 0} grupos de abas`;
++  $('syncNow').disabled = !!current.syncing;
++  $('syncNow').textContent =
++      current.syncing ? 'Sincronizando…' : 'Sincronizar agora';
++
++  $('error').hidden = !current.error;
++  $('error').textContent = current.error || '';
++
++  if (document.activeElement !== $('clientId')) {
++    $('clientId').value = current.client_id || '';
++    $('clientId').placeholder = current.builtin_client_id || 'Ov23li…';
++  }
++  if (document.activeElement !== $('repo')) {
++    $('repo').value = current.repo || '';
++  }
++}
++
++window.goataiSyncStatus = render;
++
++$('signIn').addEventListener('click', () => {
++  chrome.send('goataiSync.signIn');
++});
++$('cancel').addEventListener('click', () => {
++  chrome.send('goataiSync.cancelSignIn');
++});
++$('copyCode').addEventListener('click', async () => {
++  try {
++    await navigator.clipboard.writeText(current.user_code || '');
++    $('copyCode').textContent = 'Copiado!';
++    setTimeout(() => {
++      $('copyCode').textContent = 'Copiar código';
++    }, 1500);
++  } catch (e) {
++    // Sem clipboard: o código pode ser selecionado com o mouse.
++  }
++});
++$('syncNow').addEventListener('click', () => {
++  chrome.send('goataiSync.syncNow');
++});
++$('signOut').addEventListener('click', () => {
++  if (confirm('Sair do GitHub? Os favoritos e grupos deste PC continuam aqui; só param de sincronizar.')) {
++    chrome.send('goataiSync.signOut');
++  }
++});
++$('saveClientId').addEventListener('click', () => {
++  chrome.send('goataiSync.setClientId', [$('clientId').value]);
++});
++$('saveRepo').addEventListener('click', () => {
++  chrome.send('goataiSync.setRepo', [$('repo').value]);
++});
++$('useToken').addEventListener('click', () => {
++  const token = $('token').value;
++  $('token').value = '';
++  chrome.send('goataiSync.signInWithToken', [token]);
++});
++$('openSetup').addEventListener('click', (event) => {
++  event.preventDefault();
++  $('setup').open = true;
++  $('clientId').focus();
++});
++
++// Atualiza o "há X min".
++setInterval(() => render(current), 30000);
++
++chrome.send('goataiSync.getStatus');
+diff --git a/chrome/browser/resources/goatai_sync/index.html b/chrome/browser/resources/goatai_sync/index.html
+new file mode 100644
+index 0000000000..fe9aa86394
+--- /dev/null
++++ b/chrome/browser/resources/goatai_sync/index.html
+@@ -0,0 +1,92 @@
++<!doctype html>
++<html dir="ltr" lang="pt-BR">
++<head>
++  <meta charset="utf-8">
++  <meta name="viewport" content="width=device-width, initial-scale=1">
++  <title>Goatai Sync</title>
++  <link rel="stylesheet" href="app.css">
++</head>
++<body>
++  <main>
++    <header>
++      <div class="brand">GOATAI<span>SYNC</span></div>
++      <p class="tagline">Favoritos, pastas de pins e grupos de abas em todos os seus PCs, guardados num repositório privado do seu GitHub.</p>
++    </header>
++
++    <section class="card" id="signedOut" hidden>
++      <h2>Entrar</h2>
++      <p>Entre com a sua conta do GitHub. O Goatai cria o repositório privado <code class="repoName"></code> e passa a sincronizar sozinho.</p>
++      <p class="notice" id="noClientId" hidden>Falta o <b>Client ID</b> do OAuth App do GitHub. Informe em <a href="#setup" id="openSetup">Configurar</a> ou entre com um token pessoal.</p>
++      <div class="actions">
++        <button id="signIn" class="primary">Entrar com GitHub</button>
++      </div>
++    </section>
++
++    <section class="card" id="awaiting" hidden>
++      <h2>Autorize no GitHub</h2>
++      <p>Abra a página do GitHub e digite este código:</p>
++      <div class="code" id="userCode"></div>
++      <div class="actions">
++        <button id="copyCode">Copiar código</button>
++        <a id="verifyLink" class="button primary" target="_blank" rel="noopener">Abrir GitHub</a>
++        <button id="cancel">Cancelar</button>
++      </div>
++      <p class="muted blink">Aguardando autorização…</p>
++    </section>
++
++    <section class="card" id="signedIn" hidden>
++      <h2>Conectado</h2>
++      <dl>
++        <dt>Conta</dt><dd id="login"></dd>
++        <dt>Repositório</dt><dd><a id="repoLink" target="_blank" rel="noopener"></a> <span class="muted">(privado)</span></dd>
++        <dt>Última sincronização</dt><dd id="lastSync"></dd>
++        <dt>Sincronizado</dt><dd id="counts"></dd>
++      </dl>
++      <div class="actions">
++        <button id="syncNow" class="primary">Sincronizar agora</button>
++        <button id="signOut">Sair</button>
++      </div>
++      <p class="muted">Sincroniza ao abrir o Goatai, alguns segundos depois de cada mudança e a cada 3 minutos.</p>
++    </section>
++
++    <p id="error" class="error" hidden></p>
++
++    <section class="card">
++      <h2>O que vai junto</h2>
++      <ul>
++        <li>Todos os favoritos (barra, outros favoritos e celular), incluindo as <b>pastas e pins</b> do Goatai, com cor, ordem e ícone.</li>
++        <li><b>Grupos de abas salvos</b>: nome, cor e abas. Um grupo aberto acompanha as mudanças feitas no outro PC.</li>
++        <li>Abas soltas, histórico, senhas e chaves de API <b>não</b> são enviados.</li>
++      </ul>
++      <p class="muted">Mudanças feitas nos dois PCs são juntadas item a item. Cada sincronização vira um commit no repositório, então dá para ver o histórico e recuperar versões antigas pelo GitHub.</p>
++    </section>
++
++    <details class="card" id="setup">
++      <summary>Configurar</summary>
++      <label class="field">
++        <span>Client ID do OAuth App (device flow)</span>
++        <div class="row">
++          <input id="clientId" type="text" spellcheck="false" autocomplete="off" placeholder="Ov23li…">
++          <button id="saveClientId">Salvar</button>
++        </div>
++        <small class="muted">GitHub → Settings → Developer settings → OAuth Apps → New OAuth App, com "Enable Device Flow" marcado. O Client ID não é segredo.</small>
++      </label>
++      <label class="field">
++        <span>Repositório privado</span>
++        <div class="row">
++          <input id="repo" type="text" spellcheck="false" autocomplete="off" placeholder="goatai-sync">
++          <button id="saveRepo">Salvar</button>
++        </div>
++      </label>
++      <label class="field">
++        <span>Ou entre com um token pessoal (escopo <code>repo</code>)</span>
++        <div class="row">
++          <input id="token" type="password" spellcheck="false" autocomplete="off" placeholder="ghp_… ou github_pat_…">
++          <button id="useToken">Entrar com token</button>
++        </div>
++      </label>
++    </details>
++  </main>
++  <script src="app.js"></script>
++</body>
++</html>
+diff --git a/chrome/browser/ui/webui/goatai_sync/goatai_sync_ui.cc b/chrome/browser/ui/webui/goatai_sync/goatai_sync_ui.cc
+new file mode 100644
+index 0000000000..47ca56c2fb
+--- /dev/null
++++ b/chrome/browser/ui/webui/goatai_sync/goatai_sync_ui.cc
+@@ -0,0 +1,149 @@
++// Copyright 2026 Goatai. All rights reserved.
++// Use of this source code is governed by a BSD-style license.
++
++#include "chrome/browser/ui/webui/goatai_sync/goatai_sync_ui.h"
++
++#include <memory>
++#include <string>
++
++#include "base/memory/raw_ptr.h"
++#include "base/scoped_observation.h"
++#include "base/values.h"
++#include "chrome/browser/goatai_sync/goatai_sync_service.h"
++#include "chrome/browser/goatai_sync/goatai_sync_service_factory.h"
++#include "chrome/browser/profiles/profile.h"
++#include "chrome/grit/browser_resources.h"
++#include "content/public/browser/web_ui.h"
++#include "content/public/browser/web_ui_data_source.h"
++#include "content/public/browser/web_ui_message_handler.h"
++#include "content/public/common/url_constants.h"
++
++namespace {
++
++constexpr char kGoataiSyncHost[] = "goatai-sync";
++
++class GoataiSyncHandler : public content::WebUIMessageHandler,
++                          public GoataiSyncService::Observer {
++ public:
++  explicit GoataiSyncHandler(GoataiSyncService* service) : service_(service) {}
++  GoataiSyncHandler(const GoataiSyncHandler&) = delete;
++  GoataiSyncHandler& operator=(const GoataiSyncHandler&) = delete;
++  ~GoataiSyncHandler() override = default;
++
++  // content::WebUIMessageHandler:
++  void RegisterMessages() override {
++    Register("goataiSync.getStatus", &GoataiSyncHandler::HandleGetStatus);
++    Register("goataiSync.signIn", &GoataiSyncHandler::HandleSignIn);
++    Register("goataiSync.cancelSignIn", &GoataiSyncHandler::HandleCancel);
++    Register("goataiSync.signInWithToken",
++             &GoataiSyncHandler::HandleSignInWithToken);
++    Register("goataiSync.signOut", &GoataiSyncHandler::HandleSignOut);
++    Register("goataiSync.syncNow", &GoataiSyncHandler::HandleSyncNow);
++    Register("goataiSync.setClientId", &GoataiSyncHandler::HandleSetClientId);
++    Register("goataiSync.setRepo", &GoataiSyncHandler::HandleSetRepo);
++  }
++
++  void OnJavascriptAllowed() override {
++    if (service_) {
++      observation_.Observe(service_.get());
++    }
++  }
++
++  void OnJavascriptDisallowed() override { observation_.Reset(); }
++
++  // GoataiSyncService::Observer:
++  void OnGoataiSyncStatusChanged() override { PushStatus(); }
++
++ private:
++  using Handler = void (GoataiSyncHandler::*)(const base::ListValue&);
++
++  void Register(const char* name, Handler handler) {
++    web_ui()->RegisterMessageCallback(
++        name, base::BindRepeating(handler, base::Unretained(this)));
++  }
++
++  std::string FirstString(const base::ListValue& args) {
++    return !args.empty() && args[0].is_string() ? args[0].GetString()
++                                                : std::string();
++  }
++
++  void PushStatus() {
++    if (!IsJavascriptAllowed()) {
++      return;
++    }
++    CallJavascriptFunction("goataiSyncStatus",
++                           service_ ? base::Value(service_->GetStatus())
++                                    : base::Value(base::DictValue()));
++  }
++
++  void HandleGetStatus(const base::ListValue& args) {
++    AllowJavascript();
++    PushStatus();
++  }
++
++  void HandleSignIn(const base::ListValue& args) {
++    if (service_) {
++      service_->StartSignIn();
++    }
++  }
++
++  void HandleCancel(const base::ListValue& args) {
++    if (service_) {
++      service_->CancelSignIn();
++    }
++  }
++
++  void HandleSignInWithToken(const base::ListValue& args) {
++    if (service_) {
++      service_->SignInWithToken(FirstString(args));
++    }
++  }
++
++  void HandleSignOut(const base::ListValue& args) {
++    if (service_) {
++      service_->SignOut();
++    }
++  }
++
++  void HandleSyncNow(const base::ListValue& args) {
++    if (service_) {
++      service_->SyncNow();
++    }
++  }
++
++  void HandleSetClientId(const base::ListValue& args) {
++    if (service_) {
++      service_->SetClientId(FirstString(args));
++    }
++  }
++
++  void HandleSetRepo(const base::ListValue& args) {
++    if (service_) {
++      service_->SetRepoName(FirstString(args));
++    }
++  }
++
++  raw_ptr<GoataiSyncService> service_;
++  base::ScopedObservation<GoataiSyncService, GoataiSyncService::Observer>
++      observation_{this};
++};
++
++}  // namespace
++
++GoataiSyncUI::GoataiSyncUI(content::WebUI* web_ui)
++    : content::WebUIController(web_ui) {
++  Profile* profile = Profile::FromWebUI(web_ui);
++  content::WebUIDataSource* source = content::WebUIDataSource::CreateAndAdd(
++      profile, kGoataiSyncHost);
++  source->AddResourcePath("app.js", IDR_GOATAI_SYNC_APP_JS);
++  source->AddResourcePath("app.css", IDR_GOATAI_SYNC_APP_CSS);
++  source->SetDefaultResource(IDR_GOATAI_SYNC_INDEX_HTML);
++  web_ui->AddMessageHandler(std::make_unique<GoataiSyncHandler>(
++      GoataiSyncServiceFactory::GetForProfile(profile->GetOriginalProfile())));
++}
++
++GoataiSyncUI::~GoataiSyncUI() = default;
++
++GoataiSyncUIConfig::GoataiSyncUIConfig()
++    : DefaultWebUIConfig(content::kChromeUIScheme,
++                         kGoataiSyncHost) {}
+diff --git a/chrome/browser/ui/webui/goatai_sync/goatai_sync_ui.h b/chrome/browser/ui/webui/goatai_sync/goatai_sync_ui.h
+new file mode 100644
+index 0000000000..ffc29aceaa
+--- /dev/null
++++ b/chrome/browser/ui/webui/goatai_sync/goatai_sync_ui.h
+@@ -0,0 +1,24 @@
++// Copyright 2026 Goatai. All rights reserved.
++// Use of this source code is governed by a BSD-style license.
++
++#ifndef CHROME_BROWSER_UI_WEBUI_GOATAI_SYNC_GOATAI_SYNC_UI_H_
++#define CHROME_BROWSER_UI_WEBUI_GOATAI_SYNC_GOATAI_SYNC_UI_H_
++
++#include "content/public/browser/web_ui_controller.h"
++#include "content/public/browser/webui_config.h"
++
++// Página de login/sincronização com o GitHub (chrome://goatai-sync).
++class GoataiSyncUI : public content::WebUIController {
++ public:
++  explicit GoataiSyncUI(content::WebUI* web_ui);
++  GoataiSyncUI(const GoataiSyncUI&) = delete;
++  GoataiSyncUI& operator=(const GoataiSyncUI&) = delete;
++  ~GoataiSyncUI() override;
++};
++
++class GoataiSyncUIConfig : public content::DefaultWebUIConfig<GoataiSyncUI> {
++ public:
++  GoataiSyncUIConfig();
++};
++
++#endif  // CHROME_BROWSER_UI_WEBUI_GOATAI_SYNC_GOATAI_SYNC_UI_H_
+diff --git a/components/saved_tab_groups/internal/tab_group_sync_service_impl.cc b/components/saved_tab_groups/internal/tab_group_sync_service_impl.cc
+index cda605c93f..8eb14b093d 100644
+--- a/components/saved_tab_groups/internal/tab_group_sync_service_impl.cc
++++ b/components/saved_tab_groups/internal/tab_group_sync_service_impl.cc
+@@ -2216,4 +2216,158 @@ void TabGroupSyncServiceImpl::RegisterPageEntityOptimizationTypeIfNeeded() {
+   }
+ }
+ 
++void TabGroupSyncServiceImpl::GoataiApplyRemoteGroup(
++    const base::Uuid& id,
++    const std::u16string& title,
++    TabGroupColorId color,
++    const std::vector<GoataiGroupTab>& tabs) {
++  DCHECK_CALLED_ON_VALID_THREAD(thread_checker_);
++  if (!is_initialized_ || !id.is_valid()) {
++    return;
++  }
++  if (tabs.empty()) {
++    GoataiRemoveRemoteGroup(id);
++    return;
++  }
++
++  auto build_group = [&](std::optional<size_t> position) {
++    SavedTabGroup group(title, color, {}, position, id);
++    for (size_t i = 0; i < tabs.size(); ++i) {
++      group.AddTabLocally(
++          SavedTabGroupTab(tabs[i].url, tabs[i].title, id, i));
++    }
++    return group;
++  };
++
++  const SavedTabGroup* existing = model_->Get(id);
++  if (!existing) {
++    AddGroup(build_group(std::nullopt));
++    return;
++  }
++  if (existing->is_shared_tab_group() || existing->is_hidden()) {
++    return;
++  }
++
++  // Já está igual? (títulos das abas não contam: mudam sozinhos.)
++  bool same = existing->title() == title && existing->color() == color &&
++              existing->saved_tabs().size() == tabs.size();
++  for (size_t i = 0; same && i < tabs.size(); ++i) {
++    same = existing->saved_tabs()[i].url() == tabs[i].url;
++  }
++  if (same) {
++    return;
++  }
++
++  if (!existing->local_group_id().has_value()) {
++    // Grupo fechado neste PC: basta recriar com os dados novos.
++    const std::optional<size_t> position = existing->position();
++    model_->RemovedLocally(id);
++    AddGroup(build_group(position));
++    return;
++  }
++
++  // Grupo aberto: atualiza o modelo no lugar e depois pede para a janela
++  // acompanhar, como num update remoto.
++  const LocalTabGroupID local_id = existing->local_group_id().value();
++  if (existing->title() != title || existing->color() != color) {
++    const tab_groups::TabGroupVisualData visual_data(title, color);
++    model_->UpdateVisualDataLocally(local_id, &visual_data);
++  }
++
++  const std::vector<SavedTabGroupTab> current = model_->Get(id)->saved_tabs();
++  std::vector<bool> used(current.size(), false);
++  std::vector<std::optional<base::Uuid>> desired(tabs.size());
++  // 1) Mesma URL: reaproveita a aba.
++  for (size_t i = 0; i < tabs.size(); ++i) {
++    for (size_t j = 0; j < current.size(); ++j) {
++      if (!used[j] && current[j].url() == tabs[i].url) {
++        used[j] = true;
++        desired[i] = current[j].saved_tab_guid();
++        break;
++      }
++    }
++  }
++  // 2) URL nova: navega uma aba que sobrou ou cria outra.
++  for (size_t i = 0; i < tabs.size(); ++i) {
++    if (desired[i]) {
++      continue;
++    }
++    std::optional<size_t> free_index;
++    for (size_t j = 0; j < current.size(); ++j) {
++      if (!used[j]) {
++        free_index = j;
++        break;
++      }
++    }
++    if (free_index) {
++      used[*free_index] = true;
++      SavedTabGroupTab tab = current[*free_index];
++      tab.SetURL(tabs[i].url);
++      tab.SetTitle(tabs[i].title);
++      desired[i] = tab.saved_tab_guid();
++      model_->UpdateTabInGroup(id, std::move(tab), /*notify_observers=*/true);
++    } else {
++      SavedTabGroupTab tab(tabs[i].url, tabs[i].title, id,
++                           model_->Get(id)->saved_tabs().size());
++      desired[i] = tab.saved_tab_guid();
++      model_->AddTabToGroupLocally(id, std::move(tab));
++    }
++  }
++  // 3) Abas que não existem mais (as novas já entraram, o grupo não esvazia).
++  for (size_t j = 0; j < current.size(); ++j) {
++    if (!used[j]) {
++      model_->RemoveTabFromGroupLocally(id, current[j].saved_tab_guid());
++    }
++  }
++  // 4) Ordem.
++  for (size_t i = 0; i < desired.size(); ++i) {
++    const SavedTabGroup* group = model_->Get(id);
++    if (!group) {
++      return;
++    }
++    const std::optional<int> index = group->GetIndexOfTab(*desired[i]);
++    if (index && static_cast<size_t>(*index) != i) {
++      model_->MoveTabInGroupTo(id, *desired[i], static_cast<int>(i));
++    }
++  }
++
++  HandleTabGroupUpdated(id, std::nullopt, TriggerSource::REMOTE);
++}
++
++void TabGroupSyncServiceImpl::GoataiRemoveRemoteGroup(const base::Uuid& id) {
++  DCHECK_CALLED_ON_VALID_THREAD(thread_checker_);
++  if (!is_initialized_) {
++    return;
++  }
++  const SavedTabGroup* existing = model_->Get(id);
++  if (!existing || existing->is_shared_tab_group()) {
++    return;
++  }
++  const SavedTabGroup removed = *existing;
++  model_->RemovedLocally(id);
++  if (removed.local_group_id().has_value()) {
++    // Fecha as abas do grupo aberto, como numa remoção vinda do sync.
++    HandleTabGroupRemoved(removed, TriggerSource::REMOTE);
++  }
++}
++
++void GoataiApplyRemoteGroup(TabGroupSyncService* service,
++                            const base::Uuid& id,
++                            const std::u16string& title,
++                            TabGroupColorId color,
++                            const std::vector<GoataiGroupTab>& tabs) {
++  if (service) {
++    static_cast<TabGroupSyncServiceImpl*>(service)->GoataiApplyRemoteGroup(
++        id, title, color, tabs);
++  }
++}
++
++void GoataiRemoveRemoteGroup(TabGroupSyncService* service,
++                             const base::Uuid& id) {
++  if (service) {
++    static_cast<TabGroupSyncServiceImpl*>(service)->GoataiRemoveRemoteGroup(
++        id);
++  }
++}
++
+ }  // namespace tab_groups
+diff --git a/components/saved_tab_groups/internal/tab_group_sync_service_impl.h b/components/saved_tab_groups/internal/tab_group_sync_service_impl.h
+index 49102e4aed..eb85392dff 100644
+--- a/components/saved_tab_groups/internal/tab_group_sync_service_impl.h
++++ b/components/saved_tab_groups/internal/tab_group_sync_service_impl.h
+@@ -33,6 +33,7 @@
+ #include "components/saved_tab_groups/public/collaboration_finder.h"
+ #include "components/saved_tab_groups/public/saved_tab_group.h"
+ #include "components/saved_tab_groups/public/tab_group_sync_metrics_logger.h"
++#include "components/saved_tab_groups/public/goatai_tab_group_sync.h"
+ #include "components/saved_tab_groups/public/tab_group_sync_service.h"
+ #include "components/saved_tab_groups/public/types.h"
+ #include "components/saved_tab_groups/public/versioning_message_controller.h"
+@@ -224,6 +225,13 @@ class TabGroupSyncServiceImpl : public TabGroupSyncService,
+ 
+   // For testing only.
+   void SetIsInitializedForTesting(bool initialized) override;
++
++  // Goatai Sync: ver components/saved_tab_groups/public/goatai_tab_group_sync.h.
++  void GoataiApplyRemoteGroup(const base::Uuid& id,
++                              const std::u16string& title,
++                              TabGroupColorId color,
++                              const std::vector<GoataiGroupTab>& tabs);
++  void GoataiRemoveRemoteGroup(const base::Uuid& id);
+   CollaborationFinder* GetCollaborationFinderForTesting() override;
+ 
+   // Called to set a coordinator that will manage all interactions with the tab
+diff --git a/components/saved_tab_groups/public/BUILD.gn b/components/saved_tab_groups/public/BUILD.gn
+index 4c1e2791c1..4372363f8f 100644
+--- a/components/saved_tab_groups/public/BUILD.gn
++++ b/components/saved_tab_groups/public/BUILD.gn
+@@ -13,6 +13,7 @@ if (is_android) {
+ source_set("public") {
+   sources = [
+     "collaboration_finder.h",
++    "goatai_tab_group_sync.h",
+     "saved_tab_group.cc",
+     "saved_tab_group.h",
+     "saved_tab_group_tab.cc",
+diff --git a/components/saved_tab_groups/public/goatai_tab_group_sync.h b/components/saved_tab_groups/public/goatai_tab_group_sync.h
+new file mode 100644
+index 0000000000..67c99d8207
+--- /dev/null
++++ b/components/saved_tab_groups/public/goatai_tab_group_sync.h
+@@ -0,0 +1,41 @@
++// Copyright 2026 Goatai. All rights reserved.
++// Use of this source code is governed by a BSD-style license.
++
++#ifndef COMPONENTS_SAVED_TAB_GROUPS_PUBLIC_GOATAI_TAB_GROUP_SYNC_H_
++#define COMPONENTS_SAVED_TAB_GROUPS_PUBLIC_GOATAI_TAB_GROUP_SYNC_H_
++
++#include <string>
++#include <vector>
++
++#include "base/uuid.h"
++#include "components/tab_groups/tab_group_color.h"
++#include "url/gurl.h"
++
++namespace tab_groups {
++
++class TabGroupSyncService;
++
++// Goatai Sync (GitHub): aplica mudanças vindas de outro PC nos grupos salvos.
++// As mudanças são gravadas como locais (persistem no armazenamento dos grupos)
++// e, se o grupo estiver aberto, as abas da janela são ajustadas como num
++// update remoto (abre, fecha, navega e reordena).
++struct GoataiGroupTab {
++  GURL url;
++  std::u16string title;
++};
++
++// Cria o grupo `id` ou atualiza título/cor/abas para os dados informados.
++// As abas existentes são reaproveitadas pela URL (preserva as abas abertas).
++void GoataiApplyRemoteGroup(TabGroupSyncService* service,
++                            const base::Uuid& id,
++                            const std::u16string& title,
++                            TabGroupColorId color,
++                            const std::vector<GoataiGroupTab>& tabs);
++
++// Remove o grupo `id`; se estiver aberto, as abas dele são fechadas.
++void GoataiRemoveRemoteGroup(TabGroupSyncService* service,
++                             const base::Uuid& id);
++
++}  // namespace tab_groups
++
++#endif  // COMPONENTS_SAVED_TAB_GROUPS_PUBLIC_GOATAI_TAB_GROUP_SYNC_H_

@@ -239,6 +239,44 @@ git -C src apply --reverse --check ../branding/patches/goatai-branding.patch
   depende do caminho; sem isso a chave salva se perderia.
 - Arquivos: `extensions/goatai_ai/{manifest.json,panel.html,panel.css,panel.js}`.
 
+## Goatai Sync (GitHub)
+
+- Sincroniza **todos os favoritos** (barra, outros, celular; inclui as pastas
+  e pins do Goatai com `goatai.color`/`goatai.favicon`) e os **grupos de abas
+  salvos** com um repo **privado** `goatai-sync` do usuário (arquivo
+  `sync.json`, um commit por envio). Abas soltas, histórico e chaves não vão.
+- Página `chrome://goatai-sync` (login, status, "Sincronizar agora", sair,
+  Client ID, nome do repo, token pessoal); atalho no menu de contexto da barra
+  de pastas ("Sync with GitHub...").
+- Código: `chrome/browser/goatai_sync/` (serviço `KeyedService` + factory,
+  merge em `goatai_sync_merge.cc`), WebUI em
+  `chrome/browser/ui/webui/goatai_sync/` + `resources/goatai_sync/`.
+  Constante do host fica local no `.cc` (não em `webui_url_constants.h`, que
+  recompila metade do browser).
+- Login: device flow do GitHub (escopo `repo`). Precisa do **Client ID de um
+  OAuth App** com "Enable Device Flow": `Ov23ctyHFKJPkB13Lj2k`, embutido em
+  `kBuiltinClientId` (`goatai_sync_prefs.h`; público, não é segredo). A página
+  aceita outro Client ID ou um token pessoal. Token cifrado com OSCrypt no pref `goatai.sync.token`.
+- Merge 3-way por item com a base em `<perfil>/Goatai Sync.json` (base,
+  aliases, sha, etag): lado que mudou vence; os dois mudaram → local vence;
+  apagado de um lado e editado do outro → mantém. Listas de filhos mescladas
+  por vizinho; ciclos/órfãos vão para "Outros favoritos". 1ª sync de um PC casa
+  itens equivalentes (mesma pasta/tipo/título/URL; grupos pelo título) via
+  aliases, para não duplicar a "Goatai Pins". Títulos de abas dos grupos não
+  contam como mudança (contadores mudam sozinhos).
+- Grupos: `components/saved_tab_groups/public/goatai_tab_group_sync.h`
+  (implementado em `tab_group_sync_service_impl.cc`): grava como mudança local
+  (persiste) e, se o grupo estiver aberto, dispara `HandleTabGroupUpdated/
+  Removed(REMOTE)` para a janela abrir/fechar/navegar abas.
+- Quando sincroniza: ao abrir (4 s), 8 s após mudança local (só se diferir da
+  base), a cada 3 min (GET condicional com ETag → 304). Conflito no PUT
+  (409/422) → baixa de novo e refaz o merge (até 4 tentativas). Recusa repo
+  público.
+- Teste sem GitHub: `--goatai-sync-api-base=` e `--goatai-sync-oauth-base=`
+  apontam para um servidor falso; validado com 2–3 perfis headless (dedupe da
+  Goatai Pins, edições concorrentes, exclusão, grupo aberto nos dois PCs
+  recebendo aba/cor/título, exclusão fechando o grupo do outro PC).
+
 ## Painel Goatai Android
 
 - Extensão `extensions/goatai_android` (ID fixo
