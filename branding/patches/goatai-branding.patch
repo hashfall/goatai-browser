@@ -23320,19 +23320,53 @@ index fac2f4211e..4bbcfdc942 100644
    public_deps = [ ":browser_view_header" ]
    deps = [
      ":app_menu_button",
+diff --git a/chrome/browser/ui/views/frame/browser_frame_view_win.cc b/chrome/browser/ui/views/frame/browser_frame_view_win.cc
+index 8bcc77c6b9..ec46e7bacd 100644
+--- a/chrome/browser/ui/views/frame/browser_frame_view_win.cc
++++ b/chrome/browser/ui/views/frame/browser_frame_view_win.cc
+@@ -359,7 +359,9 @@ int BrowserFrameViewWin::NonClientHitTest(const gfx::Point& point) {
+   // cursor while hovering over the caption buttons, thus giving the incorrect
+   // impression that the user can resize the window.
+   RECT button_bounds = {0};
+-  if (SUCCEEDED(DwmGetWindowAttribute(views::HWNDForWidget(browser_widget()),
++  // Goatai: sem botões nativos em janelas normais (ver LayoutCaptionButtons).
++  if (!GetBrowserView()->GetIsNormalType() &&
++      SUCCEEDED(DwmGetWindowAttribute(views::HWNDForWidget(browser_widget()),
+                                       DWMWA_CAPTION_BUTTON_BOUNDS,
+                                       &button_bounds, sizeof(button_bounds)))) {
+     gfx::RectF button_bounds_in_dips = gfx::ConvertRectToDips(
+@@ -727,6 +729,17 @@ void BrowserFrameViewWin::LayoutTitleBar() {
+ void BrowserFrameViewWin::LayoutCaptionButtons() {
+   TRACE_EVENT0("views.frame", "BrowserFrameViewWin::LayoutCaptionButtons");
+ 
++  // Goatai: janelas normais usam os controles próprios na toolbar
++  // (GoataiWindowControls), que acompanham o auto-hide. Os nativos ficavam na
++  // moldura, por trás do conteúdo quando a toolbar se escondia, e paravam de
++  // responder. Sem tamanho, eles também não reservam espaço (exclusion) no
++  // layout nem entram no hit-test.
++  if (GetBrowserView()->GetIsNormalType()) {
++    caption_button_container_->SetVisible(false);
++    caption_button_container_->SetBounds(width(), WindowTopY(), 0, 0);
++    return;
++  }
++
+   caption_button_container_->SetVisible(
+       !browser_widget()->IsFullscreen() ||
+       GetBrowserView()->IsWindowControlsOverlayEnabled());
 diff --git a/chrome/browser/ui/views/frame/browser_view.cc b/chrome/browser/ui/views/frame/browser_view.cc
-index ee0ace7939..c2144c2e43 100644
+index ee0ace7939..c90322a53d 100644
 --- a/chrome/browser/ui/views/frame/browser_view.cc
 +++ b/chrome/browser/ui/views/frame/browser_view.cc
-@@ -3,6 +3,7 @@
+@@ -3,6 +3,8 @@
  // found in the LICENSE file.
  
  #include "chrome/browser/ui/views/frame/browser_view.h"
 +#include "chrome/browser/ui/views/frame/toolbar_auto_hide.h"
++#include "chrome/browser/ui/views/toolbar/goatai_window_controls.h"
  
  #include <stdint.h>
  
-@@ -2937,6 +2938,21 @@ void BrowserView::DisableTabStripEditingForTesting() {
+@@ -2937,6 +2939,21 @@ void BrowserView::DisableTabStripEditingForTesting() {
    tab_strip_view()->DisableTabStripEditingForTesting();  // IN-TEST
  }
  
@@ -23354,7 +23388,7 @@ index ee0ace7939..c2144c2e43 100644
  bool BrowserView::IsToolbarVisible() const {
  #if BUILDFLAG(IS_MAC)
    // Immersive full screen makes it possible to display the toolbar when
-@@ -2957,7 +2973,7 @@ bool BrowserView::IsToolbarVisible() const {
+@@ -2957,7 +2974,7 @@ bool BrowserView::IsToolbarVisible() const {
                WindowFeatureController::WindowFeature::kFeatureToolbar) ||
            WindowFeatureController::From(browser_)->SupportsWindowFeature(
                WindowFeatureController::WindowFeature::kFeatureLocationBar)) &&
@@ -23363,7 +23397,7 @@ index ee0ace7939..c2144c2e43 100644
  }
  
  bool BrowserView::IsToolbarShowing() const {
-@@ -4208,6 +4224,10 @@ void BrowserView::UpdateTabSearchBubbleHost() {
+@@ -4208,6 +4225,10 @@ void BrowserView::UpdateTabSearchBubbleHost() {
        vertical_tab_strip_state_controller->ShouldDisplayVerticalTabs()) {
      auto* combo_button =
          vertical_tab_strip_region_view_->GetTopContainer()->GetComboButton();
@@ -23374,7 +23408,33 @@ index ee0ace7939..c2144c2e43 100644
      tab_search_bubble_host_ = std::make_unique<TabSearchBubbleHost>(
          combo_button->end_button(), browser_.get());
      combo_button->SetTabSearchBubbleHost(tab_search_bubble_host_.get());
-@@ -4938,6 +4958,11 @@ void BrowserView::AddedToWidget() {
+@@ -4569,6 +4590,25 @@ int BrowserView::NonClientHitTest(const gfx::Point& point) {
+   }
+ #endif  // BUILDFLAG(IS_MAC)
+ 
++#if BUILDFLAG(IS_WIN)
++  // Goatai: minimizar/maximizar/fechar próprios, no fim da toolbar. Devolve
++  // os códigos dos botões nativos (HTMAXBUTTON mantém o Snap Layouts do
++  // Windows 11); o clique segue para a View como nos botões nativos.
++  if (toolbar_ && toolbar_->GetVisible() && top_container_ &&
++      top_container_->GetVisible()) {
++    GoataiWindowControls* controls = GoataiWindowControls::FindIn(toolbar_);
++    if (controls && controls->GetVisible()) {
++      gfx::Point test_point(point);
++      if (ConvertedHitTest(parent(), controls, &test_point)) {
++        const int component = controls->NonClientHitTest(test_point);
++        if (component != HTNOWHERE) {
++          return component;
++        }
++      }
++    }
++  }
++#endif  // BUILDFLAG(IS_WIN)
++
+   // Since the TabStrip only renders in some parts of the top of the window,
+   // the un-obscured area is considered to be part of the non-client caption
+   // area of the window. So we need to treat hit-tests in these regions as
+@@ -4938,6 +4978,11 @@ void BrowserView::AddedToWidget() {
  
    toolbar_->Init();
  
@@ -27388,8 +27448,410 @@ index 2574e3a457..4469ca0ebf 100644
  }
  
  void VerticalTabStripTopContainer::VisibilityChanged(views::View* starting_from,
+diff --git a/chrome/browser/ui/views/toolbar/BUILD.gn b/chrome/browser/ui/views/toolbar/BUILD.gn
+index babf845b41..997a1c7f12 100644
+--- a/chrome/browser/ui/views/toolbar/BUILD.gn
++++ b/chrome/browser/ui/views/toolbar/BUILD.gn
+@@ -19,6 +19,7 @@ source_set("toolbar") {
+     "chrome_labs/chrome_labs_item_view.h",
+     "chrome_labs/chrome_labs_view_controller.h",
+     "download_button.h",
++    "goatai_window_controls.h",
+     "home_button.h",
+     "overflow_button.h",
+     "overflow_menu.h",
+@@ -180,6 +181,7 @@ source_set("impl") {
+     "chrome_labs/chrome_labs_view_controller.cc",
+     "download_button_views.cc",
+     "download_button_views.h",
++    "goatai_window_controls.cc",
+     "home_button.cc",
+     "overflow_button.cc",
+     "overflow_menu.cc",
+diff --git a/chrome/browser/ui/views/toolbar/goatai_window_controls.cc b/chrome/browser/ui/views/toolbar/goatai_window_controls.cc
+new file mode 100644
+index 0000000000..4d7b2f70b9
+--- /dev/null
++++ b/chrome/browser/ui/views/toolbar/goatai_window_controls.cc
+@@ -0,0 +1,310 @@
++// Copyright 2026 Goatai. All rights reserved.
++// Use of this source code is governed by a BSD-style license.
++
++#include "chrome/browser/ui/views/toolbar/goatai_window_controls.h"
++
++#include <algorithm>
++#include <cmath>
++#include <memory>
++
++#include "base/functional/bind.h"
++#include "base/numerics/safe_conversions.h"
++#include "cc/paint/paint_flags.h"
++#include "chrome/browser/ui/color/chrome_color_id.h"
++#include "ui/base/hit_test.h"
++#include "ui/base/l10n/l10n_util.h"
++#include "ui/base/metadata/metadata_impl_macros.h"
++#include "ui/color/color_provider.h"
++#include "ui/gfx/canvas.h"
++#include "ui/gfx/color_utils.h"
++#include "ui/gfx/geometry/rect_conversions.h"
++#include "ui/gfx/geometry/rect_f.h"
++#include "ui/gfx/scoped_canvas.h"
++#include "ui/strings/grit/ui_strings.h"
++#include "ui/views/accessibility/view_accessibility.h"
++#include "ui/views/controls/button/button.h"
++#include "ui/views/layout/box_layout.h"
++
++namespace {
++
++// Paleta Goatai (ver goatai_color_mixer.cc).
++constexpr SkColor kGoataiCyan = SkColorSetRGB(0x05, 0xD9, 0xE8);
++constexpr SkColor kGoataiMagenta = SkColorSetRGB(0xFF, 0x2A, 0x6D);
++
++constexpr int kButtonWidth = 40;
++constexpr int kButtonHeight = 32;
++// Lado do glifo (em DIP).
++constexpr int kSymbolSize = 10;
++
++}  // namespace
++
++// Um botão de legenda (minimizar, maximizar/restaurar ou fechar) com cantos
++// retos, no estilo da toolbar: glifo na cor dos ícones, fundo ciano
++// translúcido no hover e magenta no fechar.
++class GoataiCaptionButton : public views::Button {
++  METADATA_HEADER(GoataiCaptionButton, views::Button)
++
++ public:
++  enum class Type { kMinimize, kMaximize, kClose };
++
++  GoataiCaptionButton(PressedCallback callback, Type type)
++      : views::Button(std::move(callback)), type_(type) {
++    SetAnimateOnStateChange(true);
++    // Como os botões nativos: focáveis só para acessibilidade.
++    SetFocusBehavior(FocusBehavior::ACCESSIBLE_ONLY);
++    UpdateAccessibleName();
++  }
++  GoataiCaptionButton(const GoataiCaptionButton&) = delete;
++  GoataiCaptionButton& operator=(const GoataiCaptionButton&) = delete;
++  ~GoataiCaptionButton() override = default;
++
++  Type type() const { return type_; }
++
++  void SetMaximized(bool maximized) {
++    if (maximized_ == maximized) {
++      return;
++    }
++    maximized_ = maximized;
++    UpdateAccessibleName();
++    SchedulePaint();
++  }
++
++  // views::Button:
++  gfx::Size CalculatePreferredSize(
++      const views::SizeBounds& available_size) const override {
++    return gfx::Size(kButtonWidth, kButtonHeight);
++  }
++
++  void OnPaintBackground(gfx::Canvas* canvas) override {
++    const double hover = GetState() == STATE_PRESSED
++                             ? 1.0
++                             : hover_animation().GetCurrentValue();
++    if (hover <= 0.0) {
++      return;
++    }
++    SkColor color;
++    if (type_ == Type::kClose) {
++      color = kGoataiMagenta;
++      if (GetState() == STATE_PRESSED) {
++        color = color_utils::AlphaBlend(SK_ColorBLACK, color, 0.2f);
++      }
++    } else {
++      color = SkColorSetA(kGoataiCyan,
++                          GetState() == STATE_PRESSED ? 0x66 : 0x38);
++    }
++    color = SkColorSetA(
++        color, base::ClampRound<uint8_t>(SkColorGetA(color) * hover));
++    canvas->FillRect(GetContentsBounds(), color);
++  }
++
++  void PaintButtonContents(gfx::Canvas* canvas) override {
++    const ui::ColorProvider* cp = GetColorProvider();
++    SkColor symbol = cp->GetColor(kColorToolbarButtonIcon);
++    const bool hot = GetState() == STATE_HOVERED || GetState() == STATE_PRESSED;
++    if (type_ == Type::kClose && hot) {
++      symbol = SK_ColorWHITE;
++    } else if (!GetWidget()->ShouldPaintAsActive() && !hot) {
++      symbol = cp->GetColor(kColorToolbarButtonIconInactive);
++    }
++
++    gfx::ScopedCanvas scoped_canvas(canvas);
++    const float scale = canvas->UndoDeviceScaleFactor();
++    const int size = base::ClampRound(kSymbolSize * scale);
++    gfx::RectF bounds_f(GetContentsBounds());
++    bounds_f.Scale(scale);
++    gfx::Rect rect = gfx::ToEnclosingRect(bounds_f);
++    rect.ClampToCenteredSize(gfx::Size(size, size));
++
++    cc::PaintFlags flags;
++    flags.setColor(symbol);
++    flags.setStyle(cc::PaintFlags::kStroke_Style);
++    const int stroke = std::max(1, base::ClampRound(scale));
++    flags.setStrokeWidth(stroke);
++    // Linhas nítidas: o centro do traço cai no meio do pixel.
++    const float half = stroke / 2.0f;
++
++    switch (type_) {
++      case Type::kMinimize: {
++        flags.setAntiAlias(false);
++        const float y = rect.CenterPoint().y() + half;
++        canvas->DrawLine(gfx::PointF(rect.x(), y),
++                         gfx::PointF(rect.right(), y), flags);
++        return;
++      }
++      case Type::kMaximize: {
++        flags.setAntiAlias(false);
++        if (!maximized_) {
++          gfx::RectF r(rect);
++          r.Inset(half);
++          canvas->DrawRect(r, flags);
++          return;
++        }
++        // Restaurar: dois quadrados sobrepostos (o de trás só nas bordas
++        // superior e direita).
++        const int offset = base::ClampRound(2 * scale);
++        gfx::RectF front(rect.x(), rect.y() + offset, rect.width() - offset,
++                         rect.height() - offset);
++        front.Inset(half);
++        canvas->DrawRect(front, flags);
++        const float left = rect.x() + offset + half;
++        const float top = rect.y() + half;
++        const float right = rect.right() - half;
++        const float bottom = rect.bottom() - offset - half;
++        canvas->DrawLine(gfx::PointF(left, front.y()), gfx::PointF(left, top),
++                         flags);
++        canvas->DrawLine(gfx::PointF(left, top), gfx::PointF(right, top),
++                         flags);
++        canvas->DrawLine(gfx::PointF(right, top), gfx::PointF(right, bottom),
++                         flags);
++        canvas->DrawLine(gfx::PointF(right, bottom),
++                         gfx::PointF(front.right(), bottom), flags);
++        return;
++      }
++      case Type::kClose: {
++        flags.setAntiAlias(true);
++        const gfx::RectF r(rect);
++        canvas->DrawLine(r.origin(), r.bottom_right(), flags);
++        canvas->DrawLine(r.top_right(), r.bottom_left(), flags);
++        return;
++      }
++    }
++  }
++
++ private:
++  void UpdateAccessibleName() {
++    int id = IDS_APP_ACCNAME_CLOSE;
++    switch (type_) {
++      case Type::kMinimize:
++        id = IDS_APP_ACCNAME_MINIMIZE;
++        break;
++      case Type::kMaximize:
++        id = maximized_ ? IDS_APP_ACCNAME_RESTORE : IDS_APP_ACCNAME_MAXIMIZE;
++        break;
++      case Type::kClose:
++        id = IDS_APP_ACCNAME_CLOSE;
++        break;
++    }
++    const std::u16string name = l10n_util::GetStringUTF16(id);
++    GetViewAccessibility().SetName(name);
++    SetTooltipText(name);
++  }
++
++  const Type type_;
++  bool maximized_ = false;
++};
++
++BEGIN_METADATA(GoataiCaptionButton)
++END_METADATA
++
++GoataiWindowControls::GoataiWindowControls() {
++  SetLayoutManager(std::make_unique<views::BoxLayout>(
++      views::BoxLayout::Orientation::kHorizontal));
++  minimize_ = AddChildView(std::make_unique<GoataiCaptionButton>(
++      base::BindRepeating(&GoataiWindowControls::OnMinimize,
++                          base::Unretained(this)),
++      GoataiCaptionButton::Type::kMinimize));
++  maximize_ = AddChildView(std::make_unique<GoataiCaptionButton>(
++      base::BindRepeating(&GoataiWindowControls::OnMaximizeOrRestore,
++                          base::Unretained(this)),
++      GoataiCaptionButton::Type::kMaximize));
++  close_ = AddChildView(std::make_unique<GoataiCaptionButton>(
++      base::BindRepeating(&GoataiWindowControls::OnClose,
++                          base::Unretained(this)),
++      GoataiCaptionButton::Type::kClose));
++}
++
++GoataiWindowControls::~GoataiWindowControls() = default;
++
++// static
++GoataiWindowControls* GoataiWindowControls::FindIn(views::View* parent) {
++  if (!parent) {
++    return nullptr;
++  }
++  for (views::View* child : parent->children()) {
++    if (auto* controls = views::AsViewClass<GoataiWindowControls>(child)) {
++      return controls;
++    }
++  }
++  return nullptr;
++}
++
++int GoataiWindowControls::NonClientHitTest(const gfx::Point& point) const {
++  for (const GoataiCaptionButton* button :
++       {minimize_.get(), maximize_.get(), close_.get()}) {
++    if (!button->GetVisible() || !button->bounds().Contains(point)) {
++      continue;
++    }
++    switch (button->type()) {
++      case GoataiCaptionButton::Type::kMinimize:
++        return HTMINBUTTON;
++      case GoataiCaptionButton::Type::kMaximize:
++        return HTMAXBUTTON;
++      case GoataiCaptionButton::Type::kClose:
++        return HTCLOSE;
++    }
++  }
++  return HTNOWHERE;
++}
++
++void GoataiWindowControls::AddedToWidget() {
++  widget_observation_.Reset();
++  widget_observation_.Observe(GetWidget());
++  UpdateState();
++}
++
++void GoataiWindowControls::RemovedFromWidget() {
++  widget_observation_.Reset();
++}
++
++void GoataiWindowControls::OnWidgetBoundsChanged(views::Widget* widget,
++                                                 const gfx::Rect& new_bounds) {
++  UpdateState();
++}
++
++void GoataiWindowControls::OnWidgetShowStateChanged(views::Widget* widget) {
++  UpdateState();
++}
++
++void GoataiWindowControls::OnWidgetDestroying(views::Widget* widget) {
++  widget_observation_.Reset();
++}
++
++void GoataiWindowControls::UpdateState() {
++  views::Widget* widget = GetWidget();
++  if (!widget) {
++    return;
++  }
++  maximize_->SetMaximized(widget->IsMaximized());
++  // Em tela cheia a moldura não tem botões; aqui também não.
++  const bool visible = !widget->IsFullscreen();
++  if (GetVisible() != visible) {
++    SetVisible(visible);
++  }
++}
++
++void GoataiWindowControls::OnMinimize() {
++  if (views::Widget* widget = GetWidget()) {
++    widget->Minimize();
++  }
++}
++
++void GoataiWindowControls::OnMaximizeOrRestore() {
++  views::Widget* widget = GetWidget();
++  if (!widget) {
++    return;
++  }
++  if (widget->IsMaximized()) {
++    widget->Restore();
++  } else {
++    widget->Maximize();
++  }
++}
++
++void GoataiWindowControls::OnClose() {
++  if (views::Widget* widget = GetWidget()) {
++    widget->CloseWithReason(views::Widget::ClosedReason::kCloseButtonClicked);
++  }
++}
++
++BEGIN_METADATA(GoataiWindowControls)
++END_METADATA
+diff --git a/chrome/browser/ui/views/toolbar/goatai_window_controls.h b/chrome/browser/ui/views/toolbar/goatai_window_controls.h
+new file mode 100644
+index 0000000000..3b6e84034e
+--- /dev/null
++++ b/chrome/browser/ui/views/toolbar/goatai_window_controls.h
+@@ -0,0 +1,60 @@
++// Copyright 2026 Goatai. All rights reserved.
++// Use of this source code is governed by a BSD-style license.
++
++#ifndef CHROME_BROWSER_UI_VIEWS_TOOLBAR_GOATAI_WINDOW_CONTROLS_H_
++#define CHROME_BROWSER_UI_VIEWS_TOOLBAR_GOATAI_WINDOW_CONTROLS_H_
++
++#include "base/memory/raw_ptr.h"
++#include "base/scoped_observation.h"
++#include "ui/base/metadata/metadata_header_macros.h"
++#include "ui/views/view.h"
++#include "ui/views/widget/widget.h"
++#include "ui/views/widget/widget_observer.h"
++
++class GoataiCaptionButton;
++
++// Goatai: minimizar / maximizar-restaurar / fechar desenhados por nós, no fim
++// da toolbar. No Windows substituem os botões nativos da moldura (que ficavam
++// por trás do conteúdo quando a toolbar se escondia no auto-hide); como são
++// filhos da toolbar, deslizam junto com ela.
++class GoataiWindowControls : public views::View, public views::WidgetObserver {
++  METADATA_HEADER(GoataiWindowControls, views::View)
++
++ public:
++  GoataiWindowControls();
++  GoataiWindowControls(const GoataiWindowControls&) = delete;
++  GoataiWindowControls& operator=(const GoataiWindowControls&) = delete;
++  ~GoataiWindowControls() override;
++
++  // Procura os controles entre os filhos diretos de `parent` (a toolbar).
++  static GoataiWindowControls* FindIn(views::View* parent);
++
++  // Código de hit-test do Windows (HTMINBUTTON/HTMAXBUTTON/HTCLOSE) para um
++  // ponto local; HTNOWHERE fora dos botões. HTMAXBUTTON mantém o Snap Layouts
++  // do Windows 11 ao passar o mouse no maximizar.
++  int NonClientHitTest(const gfx::Point& point) const;
++
++  // views::View:
++  void AddedToWidget() override;
++  void RemovedFromWidget() override;
++
++  // views::WidgetObserver:
++  void OnWidgetBoundsChanged(views::Widget* widget,
++                             const gfx::Rect& new_bounds) override;
++  void OnWidgetShowStateChanged(views::Widget* widget) override;
++  void OnWidgetDestroying(views::Widget* widget) override;
++
++ private:
++  void UpdateState();
++  void OnMinimize();
++  void OnMaximizeOrRestore();
++  void OnClose();
++
++  raw_ptr<GoataiCaptionButton> minimize_ = nullptr;
++  raw_ptr<GoataiCaptionButton> maximize_ = nullptr;
++  raw_ptr<GoataiCaptionButton> close_ = nullptr;
++  base::ScopedObservation<views::Widget, views::WidgetObserver>
++      widget_observation_{this};
++};
++
++#endif  // CHROME_BROWSER_UI_VIEWS_TOOLBAR_GOATAI_WINDOW_CONTROLS_H_
 diff --git a/chrome/browser/ui/views/toolbar/toolbar_view.cc b/chrome/browser/ui/views/toolbar/toolbar_view.cc
-index 6c8c3d3fb1..7044da4617 100644
+index 6c8c3d3fb1..55f13ea56c 100644
 --- a/chrome/browser/ui/views/toolbar/toolbar_view.cc
 +++ b/chrome/browser/ui/views/toolbar/toolbar_view.cc
 @@ -52,6 +52,7 @@
@@ -27408,7 +27870,15 @@ index 6c8c3d3fb1..7044da4617 100644
  #include "chrome/browser/ui/views/side_panel/side_panel.h"
  #include "chrome/browser/ui/views/tabs/glic/glic_and_actor_buttons_container.h"
  #include "chrome/browser/ui/views/tabs/tab_strip.h"
-@@ -602,6 +604,39 @@ void ToolbarView::Init() {
+@@ -100,6 +102,7 @@
+ #include "chrome/browser/ui/views/toolbar/back_forward_button.h"
+ #include "chrome/browser/ui/views/toolbar/browser_app_menu_button.h"
+ #include "chrome/browser/ui/views/toolbar/chrome_labs/chrome_labs_coordinator.h"
++#include "chrome/browser/ui/views/toolbar/goatai_window_controls.h"
+ #include "chrome/browser/ui/views/toolbar/home_button.h"
+ #include "chrome/browser/ui/views/toolbar/overflow_menu.h"
+ #include "chrome/browser/ui/views/toolbar/pinned_toolbar_actions_container.h"
+@@ -602,6 +605,39 @@ void ToolbarView::Init() {
      UpdateGlicButtonVisibility();
    }
  
@@ -27448,6 +27918,28 @@ index 6c8c3d3fb1..7044da4617 100644
    if (!features::IsWebUIAvatarButtonEnabled()) {
      avatar_ = AddChildView(std::make_unique<AvatarToolbarButton>(browser_));
      bool show_avatar_toolbar_button =
+@@ -636,6 +672,21 @@ void ToolbarView::Init() {
+     AddChildView(std::make_unique<ContextualTasksCloseTabButton>(browser_));
+   }
+ 
++#if BUILDFLAG(IS_WIN)
++  // Goatai: no Windows os botões nativos da moldura ficam escondidos (não
++  // convivem com o auto-hide da toolbar); minimizar/maximizar/fechar vivem no
++  // fim da toolbar e deslizam junto com ela.
++  if (browser_view_->GetIsNormalType()) {
++    auto* window_controls =
++        AddChildView(std::make_unique<GoataiWindowControls>());
++    window_controls->SetProperty(
++        views::kMarginsKey,
++        gfx::Insets::TLBR(
++            0, GetLayoutConstant(LayoutConstant::kToolbarIconDefaultMargin), 0,
++            0));
++  }
++#endif
++
+   LoadImages();
+ 
+   // Set the button icon based on the system state. Do this after
 diff --git a/chrome/browser/ui/webui/BUILD.gn b/chrome/browser/ui/webui/BUILD.gn
 index 69bbe48a8f..122b416f34 100644
 --- a/chrome/browser/ui/webui/BUILD.gn

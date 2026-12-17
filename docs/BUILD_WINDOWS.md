@@ -43,12 +43,18 @@ o build completo leva horas e gera ~40 GB em `src\out\Release`.
 ## Resultado
 
 - Executável: `src\out\Release\chrome.exe`
-- Extensões padrão: `src\out\Release\extensions\external_extensions.json`
-  (uBlock Origin Lite, Tampermonkey, OpenCode Browse — instalam no primeiro
-  uso do perfil, baixando da Web Store)
+- Extensões do launcher: **Goatai IA**, **Goatai Android** e
+  **uBlock Origin Lite** (`extensions\ublock_origin_lite`, carregado via
+  `--load-extension`, funciona offline)
+- `src\out\Release\extensions\external_extensions.json` é copiado, mas no
+  Windows o Chromium **ignora** esse arquivo (só lê o registro do Windows);
+  o caminho JSON vale para Linux/macOS
 - Atalho de execução: `windows\goatai.cmd` (perfil em `.run\profile`,
-  `--load-extension` das extensões **Goatai IA** e **Goatai Android**,
-  `--disable-field-trial-config` e `--silent-debugger-extension-api`)
+  `--load-extension` das três extensões, `--disable-field-trial-config` e
+  `--silent-debugger-extension-api`)
+- Bloqueador: o uBlock Origin clássico é MV2 e não carrega nesta revisão do
+  Chromium; o pacote embute o **uBlock Origin Lite** (MV3, CRX oficial da
+  Web Store em `extensions/ublock_origin_lite`, sem o `_metadata`)
 - Painel Android: a ponte (`extensions/goatai_android/bridge`) sobe sozinha com
   o `python` ao lado do `chrome.exe` (o instalador coloca um embutido) ou do
   PATH, e escuta em `127.0.0.1:27190`; usa o SDK de `ANDROID_HOME` ou
@@ -68,7 +74,8 @@ o build completo leva horas e gera ~40 GB em `src\out\Release`.
 - Gera `Goatai-<versão>-win64\`, o `.zip` e o `.sha256` (usa 7-Zip se
   estiver instalado; senão `Compress-Archive`).
 - Inclui o runtime (chrome.dll, paks, locales en-US/pt-BR/es,
-  ANGLE/DXC/SwiftShader), as duas extensões unpacked, `Goatai.cmd`
+  ANGLE/DXC/SwiftShader), as três extensões unpacked (IA, Android e
+  uBlock Origin Lite), `Goatai.cmd`
   (perfil em `%LOCALAPPDATA%\Goatai\profile`) e `README.txt`.
 - **`<versão>.manifest` é obrigatório**: ele registra `chrome_elf.dll` como
   assembly SxS; sem ele o Windows falha com "side-by-side configuration is
@@ -190,6 +197,15 @@ O desinstalador remove o Goatai; o perfil e o Android SDK ficam.
   elevado, o SDK ficava inacessível para o usuário ("adb não encontrado").
   O `android_setup.py` cria as pastas com `os.makedirs` e faz
   `icacls /reset` no SDK.
+- A extensão unpacked com `declarativeNetRequest` (uBO Lite) grava os
+  rulesets indexados em `<extensão>/_metadata/generated_indexed_rulesets`;
+  em `Program Files` o usuário não escreve e o Chrome acusa
+  "ublock-filters.json: Internal error while parsing rules" (o erro é de
+  escrita, não de parse). Dar escrita só no `_metadata` não basta: a cada
+  carregamento o Chrome apaga o `_metadata` vazio (`MaybeCleanupMetadataFolder`)
+  e recusa arquivos extras nele. Por isso o instalador põe o uBO Lite em
+  `%LOCALAPPDATA%\Goatai\extensions\ublock_origin_lite` (por usuário, como o
+  perfil); o `--load-extension` dos atalhos aponta para lá.
 - Sem assinatura de código: o SmartScreen mostra "editor desconhecido"
   (Mais informações → Executar assim mesmo).
 - Numa VM, o emulador Android precisa de virtualização aninhada e costuma não

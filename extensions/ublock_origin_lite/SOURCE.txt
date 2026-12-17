@@ -1,0 +1,15 @@
+uBlock Origin Lite (MV3) 2026.1127.1828
+========================================
+
+Origem: Chrome Web Store, ID ddkjiahejlhfcafbddmgiahcphecmpfh
+CRX baixado em 2026-12-02 de clients2.google.com/service/update2/crx
+Licenca: GPLv3 (ver LICENSE.txt no diretorio).
+
+Por que esta embutido:
+- No Windows o Chromium ignora external_extensions.json (so usa o registro
+  do Windows), entao o pacote nao teria bloqueador por padrao.
+- O uBlock Origin classico e MV2 e nao carrega nesta revisao do Chromium.
+- Embutido ele funciona offline e sem depender da Web Store.
+
+Atualizar: baixar o CRX novo, pular o cabecalho CRX3 (12 + header_len bytes;
+header_len e um uint32 LE em [8:12]) e extrair o ZIP por cima deste diretorio.

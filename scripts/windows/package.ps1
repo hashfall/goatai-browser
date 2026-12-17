@@ -84,7 +84,7 @@ foreach ($l in 'en-US.pak', 'pt-BR.pak', 'es.pak', 'es-419.pak') {
 $ext = Join-Path $dst 'extensions'
 New-Item -ItemType Directory -Force $ext | Out-Null
 Copy-Item (Join-Path $ReleaseDir 'extensions\external_extensions.json') $ext -Force
-foreach ($e in 'goatai_ai', 'goatai_android') {
+foreach ($e in 'goatai_ai', 'goatai_android', 'ublock_origin_lite') {
   Copy-Item (Join-Path $Root "extensions\$e") $ext -Recurse -Force
 }
 Get-ChildItem $ext -Recurse -Directory -Filter '__pycache__' -ErrorAction SilentlyContinue |
@@ -100,7 +100,7 @@ if not defined GOATAI_USER_DATA_DIR set "GOATAI_USER_DATA_DIR=%LOCALAPPDATA%\Goa
 if not exist "%GOATAI_USER_DATA_DIR%" mkdir "%GOATAI_USER_DATA_DIR%"
 "%ROOT%chrome.exe" ^
   --user-data-dir="%GOATAI_USER_DATA_DIR%" ^
-  --load-extension="%ROOT%extensions\goatai_ai,%ROOT%extensions\goatai_android" ^
+  --load-extension="%ROOT%extensions\goatai_ai,%ROOT%extensions\goatai_android,%ROOT%extensions\ublock_origin_lite" ^
   --disable-field-trial-config --silent-debugger-extension-api ^
   --no-first-run --no-default-browser-check %*
 "@
@@ -131,6 +131,14 @@ Conteudo
   Chromium depende disso para chrome_elf/sandbox)
 - Goatai IA      (extensions\goatai_ai)      - painel lateral de IA
 - Goatai Android (extensions\goatai_android) - dock Android (scrcpy)
+- uBlock Origin Lite (extensions\ublock_origin_lite) - bloqueador ja ativo
+
+Bloqueador
+----------
+O uBlock Origin Lite (MV3) ja vem embutido e carregado por padrao; o icone
+dele aparece na toolbar. No Windows o Chromium ignora o
+external_extensions.json (so usa o registro do Windows) e o uBlock Origin
+classico e MV2, que nao carrega nesta revisao - por isso o Lite vai junto.
 
 Painel de IA
 ------------

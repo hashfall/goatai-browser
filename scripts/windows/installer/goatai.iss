@@ -26,7 +26,7 @@
 
 #define AppName "Goatai"
 ; Aspas simples no ISPP: os "" (aspas escapadas do Inno) chegam intactos.
-#define ChromeArgs '--user-data-dir=""{localappdata}\Goatai\profile"" --load-extension=""{app}\extensions\goatai_ai,{app}\extensions\goatai_android"" --disable-field-trial-config --silent-debugger-extension-api --no-first-run --no-default-browser-check'
+#define ChromeArgs '--user-data-dir=""{localappdata}\Goatai\profile"" --load-extension=""{app}\extensions\goatai_ai,{app}\extensions\goatai_android,{localappdata}\Goatai\extensions\ublock_origin_lite"" --disable-field-trial-config --silent-debugger-extension-api --no-first-run --no-default-browser-check'
 
 [Setup]
 AppId={{6F2A8C1E-4B7D-4E5A-9C3F-60A7D1E2B9C4}
@@ -56,6 +56,7 @@ PrivilegesRequired=admin
 MinVersion=10.0.17763
 WizardStyle=modern
 ChangesEnvironment=yes
+ChangesAssociations=yes
 CloseApplications=yes
 RestartApplications=no
 
@@ -90,6 +91,53 @@ Source: "{#Staging}\python\*"; DestDir: "{app}\python"; Flags: ignoreversion rec
 Source: "{#Staging}\tools\*"; DestDir: "{app}\tools"; Flags: ignoreversion
 Source: "{#Staging}\welcome\*"; DestDir: "{app}\welcome"; Flags: ignoreversion
 Source: "{#Staging}\android-sdk-license.txt"; Flags: dontcopy
+; uBO Lite na pasta do usuário: o Chrome precisa escrever em <extensão>\_metadata
+; (rulesets indexados) e apaga essa pasta a cada carregamento; em Program Files
+; isso falha com "ublock-filters.json: Internal error while parsing rules".
+Source: "{#Staging}\userext\*"; DestDir: "{localappdata}\Goatai\extensions"; Flags: ignoreversion recursesubdirs createallsubdirs
+
+[InstallDelete]
+Type: filesandordirs; Name: "{app}\extensions\ublock_origin_lite"
+Type: filesandordirs; Name: "{localappdata}\Goatai\extensions\ublock_origin_lite"
+
+[Registry]
+; Registro como navegador (Configurações > Aplicativos padrão). Por usuário
+; (HKCU), como o perfil e o uBO Lite: o comando usa caminhos do %LOCALAPPDATA%.
+; ProgID usado para http/https e arquivos .html etc.
+Root: HKCU; Subkey: "Software\Classes\GoataiHTML"; ValueType: string; ValueName: ""; ValueData: "Goatai HTML Document"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\GoataiHTML\Application"; ValueType: string; ValueName: "ApplicationName"; ValueData: "Goatai"
+Root: HKCU; Subkey: "Software\Classes\GoataiHTML\Application"; ValueType: string; ValueName: "ApplicationIcon"; ValueData: "{app}\Goatai.ico"
+Root: HKCU; Subkey: "Software\Classes\GoataiHTML\Application"; ValueType: string; ValueName: "ApplicationDescription"; ValueData: "Navegador Goatai"
+Root: HKCU; Subkey: "Software\Classes\GoataiHTML\Application"; ValueType: string; ValueName: "ApplicationCompany"; ValueData: "Goatai"
+Root: HKCU; Subkey: "Software\Classes\GoataiHTML\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: "{app}\Goatai.ico"
+Root: HKCU; Subkey: "Software\Classes\GoataiHTML\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\chrome.exe"" {#ChromeArgs} --single-argument %1"
+; Cliente de internet + Capabilities (o que aparece em Aplicativos padrão).
+Root: HKCU; Subkey: "Software\Clients\StartMenuInternet\Goatai"; ValueType: string; ValueName: ""; ValueData: "Goatai"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Clients\StartMenuInternet\Goatai\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: "{app}\Goatai.ico"
+Root: HKCU; Subkey: "Software\Clients\StartMenuInternet\Goatai\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\chrome.exe"" {#ChromeArgs}"
+Root: HKCU; Subkey: "Software\Clients\StartMenuInternet\Goatai\Capabilities"; ValueType: string; ValueName: "ApplicationName"; ValueData: "Goatai"
+Root: HKCU; Subkey: "Software\Clients\StartMenuInternet\Goatai\Capabilities"; ValueType: string; ValueName: "ApplicationIcon"; ValueData: "{app}\Goatai.ico"
+Root: HKCU; Subkey: "Software\Clients\StartMenuInternet\Goatai\Capabilities"; ValueType: string; ValueName: "ApplicationDescription"; ValueData: "Navegador Goatai"
+Root: HKCU; Subkey: "Software\Clients\StartMenuInternet\Goatai\Capabilities\Startmenu"; ValueType: string; ValueName: "StartMenuInternet"; ValueData: "Goatai"
+Root: HKCU; Subkey: "Software\Clients\StartMenuInternet\Goatai\Capabilities\FileAssociations"; ValueType: string; ValueName: ".htm"; ValueData: "GoataiHTML"
+Root: HKCU; Subkey: "Software\Classes\.htm\OpenWithProgids"; ValueType: string; ValueName: "GoataiHTML"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKCU; Subkey: "Software\Clients\StartMenuInternet\Goatai\Capabilities\FileAssociations"; ValueType: string; ValueName: ".html"; ValueData: "GoataiHTML"
+Root: HKCU; Subkey: "Software\Classes\.html\OpenWithProgids"; ValueType: string; ValueName: "GoataiHTML"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKCU; Subkey: "Software\Clients\StartMenuInternet\Goatai\Capabilities\FileAssociations"; ValueType: string; ValueName: ".shtml"; ValueData: "GoataiHTML"
+Root: HKCU; Subkey: "Software\Classes\.shtml\OpenWithProgids"; ValueType: string; ValueName: "GoataiHTML"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKCU; Subkey: "Software\Clients\StartMenuInternet\Goatai\Capabilities\FileAssociations"; ValueType: string; ValueName: ".svg"; ValueData: "GoataiHTML"
+Root: HKCU; Subkey: "Software\Classes\.svg\OpenWithProgids"; ValueType: string; ValueName: "GoataiHTML"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKCU; Subkey: "Software\Clients\StartMenuInternet\Goatai\Capabilities\FileAssociations"; ValueType: string; ValueName: ".webp"; ValueData: "GoataiHTML"
+Root: HKCU; Subkey: "Software\Classes\.webp\OpenWithProgids"; ValueType: string; ValueName: "GoataiHTML"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKCU; Subkey: "Software\Clients\StartMenuInternet\Goatai\Capabilities\FileAssociations"; ValueType: string; ValueName: ".xht"; ValueData: "GoataiHTML"
+Root: HKCU; Subkey: "Software\Classes\.xht\OpenWithProgids"; ValueType: string; ValueName: "GoataiHTML"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKCU; Subkey: "Software\Clients\StartMenuInternet\Goatai\Capabilities\FileAssociations"; ValueType: string; ValueName: ".xhtml"; ValueData: "GoataiHTML"
+Root: HKCU; Subkey: "Software\Classes\.xhtml\OpenWithProgids"; ValueType: string; ValueName: "GoataiHTML"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKCU; Subkey: "Software\Clients\StartMenuInternet\Goatai\Capabilities\FileAssociations"; ValueType: string; ValueName: ".pdf"; ValueData: "GoataiHTML"
+Root: HKCU; Subkey: "Software\Classes\.pdf\OpenWithProgids"; ValueType: string; ValueName: "GoataiHTML"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKCU; Subkey: "Software\Clients\StartMenuInternet\Goatai\Capabilities\URLAssociations"; ValueType: string; ValueName: "http"; ValueData: "GoataiHTML"
+Root: HKCU; Subkey: "Software\Clients\StartMenuInternet\Goatai\Capabilities\URLAssociations"; ValueType: string; ValueName: "https"; ValueData: "GoataiHTML"
+Root: HKCU; Subkey: "Software\RegisteredApplications"; ValueType: string; ValueName: "Goatai"; ValueData: "Software\Clients\StartMenuInternet\Goatai\Capabilities"; Flags: uninsdeletevalue
 
 [Icons]
 ; Atalhos do usuário que instalou: o perfil fica em %LOCALAPPDATA% dele.
@@ -107,6 +155,7 @@ Filename: "{app}\chrome.exe"; Parameters: "{#ChromeArgs} ""{app}\welcome\index.h
 ; Caches do Python criados em uso (o perfil e o Android SDK do usuário ficam).
 Type: filesandordirs; Name: "{app}\python\__pycache__"
 Type: filesandordirs; Name: "{app}\tools\__pycache__"
+Type: filesandordirs; Name: "{localappdata}\Goatai\extensions\ublock_origin_lite"
 
 [Code]
 var

@@ -364,9 +364,18 @@ git -C src apply --reverse --check ../branding/patches/goatai-branding.patch
   fixa + patch) e `build.ps1` (gn/ninja + extensões).
 - `windows/args.gn` release **não-componente**, sem PGO/LTO. No Windows o
   binário real é `chrome.dll` (~340 MB) + `chrome.exe` (stub de 3 MB).
-- Execução: `windows\goatai.cmd` (perfil `.run\profile`, as duas extensões
-  via `--load-extension`, `--disable-field-trial-config` e
-  `--silent-debugger-extension-api`).
+- Execução: `windows\goatai.cmd` (perfil `.run\profile`, as três extensões
+  via `--load-extension` — IA, Android e uBlock Origin Lite —,
+  `--disable-field-trial-config` e `--silent-debugger-extension-api`).
+- **Controles da janela no Windows**: os botões nativos
+  (`BrowserCaptionButtonContainer` da moldura) ficam escondidos e sem tamanho
+  em janelas normais (`BrowserFrameViewWin::LayoutCaptionButtons`); com o
+  auto-hide eles ficavam por trás do conteúdo e paravam de responder. No lugar,
+  `chrome/browser/ui/views/toolbar/goatai_window_controls.{cc,h}` desenha
+  minimizar/maximizar-restaurar/fechar no fim da toolbar (deslizam com ela;
+  fechar com hover magenta). `BrowserView::NonClientHitTest` devolve
+  `HTMINBUTTON`/`HTMAXBUTTON`/`HTCLOSE` sobre eles (HTMAXBUTTON mantém o Snap
+  Layouts do Windows 11). Popups/apps continuam com os botões nativos.
 - No Windows o exe ainda é `chrome.exe` (rename só no Linux para não quebrar
   chrome_elf/instalador).
 - Armadilhas do caminho Windows (já corrigidas nos scripts):
@@ -384,7 +393,7 @@ git -C src apply --reverse --check ../branding/patches/goatai-branding.patch
   web e fechamento limpo (sem processos órfãos). Copyright do RC usa ano
   literal (o RC do Windows não expande `@LASTCHANGE_YEAR@`).
 - Pacote portátil: `scripts/windows/package.ps1` gera pasta + zip + sha256
-  (runtime, locales en-US/pt-BR/es, as duas extensões e `Goatai.cmd`).
+  (runtime, locales en-US/pt-BR/es, as três extensões e `Goatai.cmd`).
   Inclui o `<versão>.manifest` SxS (registra `chrome_elf.dll`); sem ele o
   Windows dá "side-by-side configuration is incorrect".
 - **Instalador próprio (Inno Setup 6.7.4)**: `scripts/windows/build-installer.ps1
@@ -427,13 +436,30 @@ git -C src apply --reverse --check ../branding/patches/goatai-branding.patch
   (Python 3.13+ no Windows) cria pasta com ACL só do dono e, rodando elevado,
   o SDK ficava inacessível ao usuário ("adb não encontrado") → `os.makedirs`
   + `icacls /reset` no SDK.
+- Instalador: extensão unpacked com `declarativeNetRequest` (uBO Lite) grava os
+  rulesets indexados em `<extensão>/_metadata/generated_indexed_rulesets`;
+  em `Program Files` o usuário não escreve e o Chrome acusa
+  "ublock-filters.json: Internal error while parsing rules" (o erro é de
+  escrita, não de parse). Dar escrita só no `_metadata` não basta: a cada
+  carregamento o Chrome apaga o `_metadata` vazio (`MaybeCleanupMetadataFolder`)
+  e recusa arquivos extras nele. Por isso o instalador põe o uBO Lite em
+  `%LOCALAPPDATA%\Goatai\extensions\ublock_origin_lite` (por usuário, como o
+  perfil); o `--load-extension` dos atalhos aponta para lá.
 - Passo a passo completo para gerar o instalador em outro PC:
   `docs/BUILD_WINDOWS.md` → "Instalador".
 - Teste na VM `win11` (libvirt) pelo QEMU guest agent (`guest-exec` como
   SYSTEM); para rodar como o usuário: tarefa agendada com
   `LogonType Interactive` e `RunLevel Highest`.
-- Pendente: assinatura de código (sem ela o SmartScreen avisa) e
-  `mini_installer`.
+- Bloqueador no Windows: o Chromium **ignora**
+  `extensions/external_extensions.json` (só lê o registro do Windows; o JSON
+  vale para Linux/macOS) e o uBlock Origin clássico (MV2) não carrega nesta
+  revisão. O pacote e o instalador embutem o **uBlock Origin Lite** (MV3) em
+  `extensions/ublock_origin_lite` (CRX oficial da Web Store, `_metadata`
+  removido, 31,7 MB) e os launchers passam no `--load-extension`. O ID
+  unpacked depende do caminho (o manifest do CRX não tem `key`).
+- Pendente: assinatura de código (sem ela o SmartScreen avisa),
+  `mini_installer` e o painel Android depender de `adb`/emulador (o
+  instalador já baixa o SDK).
 
 ## Vídeo / VA-API (performance)
 

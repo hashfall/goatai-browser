@@ -98,13 +98,21 @@ Copy-Item $chrome.Directory.FullName $app -Recurse
 Remove-Item -Recurse -Force (Join-Path $Staging 'unzip') -ErrorAction SilentlyContinue
 
 # Extensões sempre do repo (o pacote pode ser de uma versão anterior).
-foreach ($e in 'goatai_ai', 'goatai_android') {
+foreach ($e in 'goatai_ai', 'goatai_android', 'ublock_origin_lite') {
   $dst = Join-Path $app "extensions\$e"
   Remove-Item -Recurse -Force $dst -ErrorAction SilentlyContinue
   Copy-Item (Join-Path $Root "extensions\$e") $dst -Recurse
 }
 Get-ChildItem (Join-Path $app 'extensions') -Recurse -Directory -Filter '__pycache__' |
   Remove-Item -Recurse -Force
+
+# uBO Lite (declarativeNetRequest) fica fora do Program Files: o Chrome grava
+# e apaga <extensão>\_metadata a cada carregamento e, sem escrita na pasta da
+# extensão, falha com "Internal error while parsing rules". O instalador o
+# copia para %LOCALAPPDATA%\Goatai\extensions (ver goatai.iss).
+$userext = Join-Path $Staging 'userext'
+New-Item -ItemType Directory -Force $userext | Out-Null
+Move-Item (Join-Path $app 'extensions\ublock_origin_lite') (Join-Path $userext 'ublock_origin_lite')
 
 Write-Host "== Python embutido $PythonVersion"
 $pyzip = Get-Pinned $PythonUrl $PythonZip $PythonSha256
